@@ -155,7 +155,79 @@ let sb = null, channel = null, pushTimer = null, pushing = false;
 const cloud = { on: false, hid: null, name: '', code: '', email: '', status: '' };
 const synced = { config: '', months: {} };
 let cfgHueAssigned = false;   // true when goals from the household had no colour and we picked one
-let screen = 'app', authMode = 'signin', msg = '';
+let screen = 'app', authMode = 'signin', msg = '', connectKind = 'server', authEmail = '';   // authEmail: kept so a failed sign-in does not clear it
+
+/* ---------- connection problems: offline, database down, expired session ---------- */
+const net = { problem: null, recovered: false, retryDelay: 10000 };   // problem: null | 'offline' | 'server' | 'auth'
+const SYNCED_KEY = 'savingplanner.synced';
+let snapshotKnown = false;   // true once we know which months were last in sync, so unsynced edits are never overwritten
+const NET_RE = /failed to fetch|networkerror|load failed|network request failed|fetch failed|timed? ?out|bad gateway|service unavailable|gateway|upstream|econn|enotfound|err_internet/i;
+function isConnectivityError(e) {
+  const m = String((e && (e.message || e.error_description)) || e || ''), st = Number(e && (e.status || e.statusCode)) || 0;
+  return !navigator.onLine || NET_RE.test(m) || st >= 500;
+}
+function classifyError(e) {
+  if (!navigator.onLine) return 'offline';
+  const m = String((e && (e.message || e.error_description)) || e || ''), st = Number(e && (e.status || e.statusCode)) || 0;
+  if (st === 401 || /jwt|token.*expired|refresh token|not authenticated|not signed in/i.test(m)) return 'auth';
+  return 'server';
+}
+// message for sign-in / household forms: a plain explanation for connection trouble, the server's own text otherwise
+function friendlyError(e, fallback) {
+  if (!navigator.onLine) return "You're offline. Check your internet connection and try again.";
+  if (isConnectivityError(e)) return "Can't reach the shared database right now. Try again in a moment.";
+  return String((e && e.message) || fallback || 'Something went wrong.');
+}
+function isDirtyMonth(k) {
+  const m = S.months[k]; if (!m) return false;
+  const j = JSON.stringify(m);
+  if (j === synced.months[k]) return false;
+  return !(synced.months[k] === undefined && isPristine(m));
+}
+function pendingCount() {
+  if (!cloud.on) return 0;
+  let n = synced.config !== '' && JSON.stringify(configOf()) !== synced.config ? 1 : 0;
+  Object.keys(S.months).forEach(k => { if (isDirtyMonth(k)) n++; });
+  return n;
+}
+function saveSynced() { lsSet(SYNCED_KEY, JSON.stringify({ hid: cloud.hid, config: synced.config, months: synced.months })); }
+function loadSynced() {
+  try { const d = JSON.parse(lsGet(SYNCED_KEY)); if (d && d.hid && d.hid === cloud.hid) { synced.config = d.config || ''; synced.months = d.months || {}; snapshotKnown = true; return true; } } catch (e) { /* ignore */ }
+  return false;
+}
+function setProblem(kind) { net.problem = kind; net.recovered = false; renderNetBar(); }
+function clearProblem() {
+  net.retryDelay = 10000;
+  if (!net.problem) return;
+  net.problem = null; net.recovered = true; renderNetBar();
+  setTimeout(() => { net.recovered = false; renderNetBar(); }, 3500);
+}
+function statusFor(kind) { return kind === 'offline' ? 'Offline: changes saved on this device' : kind === 'auth' ? 'Session expired: sign in again' : "Can't reach the database: will retry"; }
+function renderNetBar() {
+  const el = document.getElementById('netbar'); if (!el) return;
+  const kind = cloud.on && screen === 'app' ? (!navigator.onLine ? 'offline' : net.problem) : null;
+  if (!kind && !(cloud.on && screen === 'app' && net.recovered)) { el.hidden = true; el.innerHTML = ''; return; }
+  const n = pendingCount(), waiting = n ? `${n} change${n === 1 ? '' : 's'} saved on this device.` : 'Changes are saved on this device.';
+  let tone = 'warn', icon = 'cloud-off', title, body, btn = '';
+  if (!kind) { tone = 'ok'; icon = 'circle-check'; title = 'Back online'; body = 'Everything is synced.'; }
+  else if (kind === 'offline') { icon = 'wifi-off'; title = "You're offline"; body = `You can keep using the app. ${waiting} They sync when you reconnect.`; }
+  else if (kind === 'auth') { icon = 'circle-alert'; title = 'Your session expired'; body = `${waiting} Sign in again to keep syncing.`; btn = '<button class="btn sm" data-act="net-signin">Sign in</button>'; }
+  else { title = "Can't reach the shared database"; body = `You can keep using the app. ${waiting} They sync once it's back.`; btn = `<button class="btn sm" data-act="net-retry">${ic('refresh-cw', 14)}Try again</button>`; }
+  el.hidden = false;
+  el.innerHTML = `<div class="netbar-in ${tone}" data-kind="${kind || 'recovered'}">${ic(icon, 18)}<div class="netbar-t"><b>${esc(title)}</b><span>${esc(body)}</span></div>${btn}</div>`;
+}
+// push what is waiting, then pull the latest, in that order so offline edits are never overwritten
+async function syncAll() {
+  if (!cloud.on) return false;
+  try {
+    if (!(await pushNow())) return false;
+    await pull(); clearProblem(); setStatus('Synced ✓'); return true;
+  } catch (e) { const k = classifyError(e); setProblem(k); setStatus(statusFor(k)); return false; }
+}
+async function retryNow() {
+  setStatus('Syncing…');
+  if (await syncAll()) { subscribe(); softRender(); }
+}
 
 function isPristine(m) {
   return !Object.values(m.income || {}).some(l => l.length) && !(m.done && Object.values(m.done).some(Boolean)) && !(m.deposits && Object.values(m.deposits).some(l => l.length)) &&
@@ -188,18 +260,19 @@ function saveLocal() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S));
 function schedulePush() {
   if (!cloud.on) return;
   setStatus('Saving…');
+  renderNetBar();
   clearTimeout(pushTimer);
   pushTimer = setTimeout(pushNow, 600);
 }
 async function pushNow() {
-  if (!cloud.on || pushing) { if (pushing) schedulePush(); return; }
-  pushing = true;
+  if (!cloud.on || pushing) { if (pushing) schedulePush(); return true; }
+  pushing = true; let ok = true, sent = false;
   try {
     const cfg = JSON.stringify(configOf());
     if (cfg !== synced.config) {
       const { error } = await sb.from('households').update({ config: configOf() }).eq('id', cloud.hid);
       if (error) throw error;
-      synced.config = cfg;
+      synced.config = cfg; sent = true;
     }
     const rows = [];
     for (const [k, m] of Object.entries(S.months)) {
@@ -211,13 +284,18 @@ async function pushNow() {
     if (rows.length) {
       const { error } = await sb.from('months').upsert(rows, { onConflict: 'household_id,month' });
       if (error) throw error;
-      rows.forEach(r => { synced.months[r.month] = JSON.stringify(r.data); });
+      rows.forEach(r => { synced.months[r.month] = JSON.stringify(r.data); }); sent = true;
     }
+    if (sent) { saveSynced(); clearProblem(); }   // a real round trip worked, so any earlier problem is over
     setStatus('Synced ✓');
   } catch (e) {
-    setStatus('Offline — will retry');
-    clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 10000);
+    ok = false; const k = classifyError(e);
+    setProblem(k); setStatus(statusFor(k));
+    clearTimeout(pushTimer);
+    if (k !== 'auth') { pushTimer = setTimeout(pushNow, net.retryDelay); net.retryDelay = Math.min(60000, net.retryDelay * 2); }   // retry, waiting longer each time
   } finally { pushing = false; }
+  renderNetBar();
+  return ok;
 }
 async function pull() {
   const [h, m] = await Promise.all([
@@ -226,14 +304,21 @@ async function pull() {
   ]);
   if (h.error) throw h.error; if (m.error) throw m.error;
   cloud.name = h.data.name; cloud.code = h.data.invite_code;
-  if (h.data.config && Object.keys(h.data.config).length) applyConfig(h.data.config);
-  synced.config = JSON.stringify(h.data.config && Object.keys(h.data.config).length ? configOf() : {});
+  const cfgDirty = snapshotKnown && synced.config !== '' && JSON.stringify(configOf()) !== synced.config;   // settings changed here, not uploaded yet
+  if (!cfgDirty) {
+    if (h.data.config && Object.keys(h.data.config).length) applyConfig(h.data.config);
+    synced.config = JSON.stringify(h.data.config && Object.keys(h.data.config).length ? configOf() : {});
+  }
   if (cfgHueAssigned) { synced.config = ''; cfgHueAssigned = false; }   // push the new colours so the other phone shows the same ones
-  // keep local months that have not been uploaded yet; otherwise the cloud copy wins
+  // months with edits that have not been uploaded yet keep the local copy (the next push sends it); otherwise the cloud copy wins
   const next = {};
-  m.data.forEach(r => { next[r.month] = r.data; synced.months[r.month] = JSON.stringify(r.data); });
+  m.data.forEach(r => {
+    if (snapshotKnown && isDirtyMonth(r.month)) { next[r.month] = S.months[r.month]; return; }
+    next[r.month] = r.data; synced.months[r.month] = JSON.stringify(r.data);
+  });
   for (const [k, v] of Object.entries(S.months)) if (!(k in next) && synced.months[k] === undefined) next[k] = v;
   S.months = next;
+  snapshotKnown = true; saveSynced();
   saveLocal();
   lsSet(CLOUD_KEY, JSON.stringify({ hid: cloud.hid, name: cloud.name, code: cloud.code, email: cloud.email }));
 }
@@ -247,7 +332,7 @@ function subscribe() {
         if (j === synced.months[p.new.month]) return;
         S.months[p.new.month] = p.new.data; synced.months[p.new.month] = j;
       }
-      saveLocal(); softRender();
+      saveLocal(); saveSynced(); softRender();
     })
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'households', filter: `id=eq.${cloud.hid}` }, p => {
       const j = JSON.stringify(p.new.config || {});
@@ -258,17 +343,22 @@ function subscribe() {
     .subscribe();
 }
 async function enterApp(offline) {
-  cloud.on = true;
+  cloud.on = true; loadSynced();
   if (!offline) {
-    try { setStatus('Syncing…'); await pull(); await pushNow(); subscribe(); setStatus('Synced ✓'); }
-    catch (e) { setStatus('Offline — showing saved data'); }
-  } else setStatus('Offline — showing saved data');
+    try { setStatus('Syncing…'); await pull(); await pushNow(); subscribe(); clearProblem(); setStatus('Synced ✓'); }
+    catch (e) { const k = classifyError(e); setProblem(k); setStatus(statusFor(k)); }
+  } else { const k = navigator.onLine ? 'server' : 'offline'; setProblem(k); setStatus(statusFor(k)); }
   screen = 'app'; render();
 }
+function showConnectProblem(kind) { connectKind = kind; msg = ''; screen = 'offline'; render(); }
+const cachedCloud = () => { try { return JSON.parse(lsGet(CLOUD_KEY)); } catch (e) { return null; } };
 async function routeAfterAuth(session) {
   cloud.email = session.user.email;
   const { data, error } = await sb.from('members').select('household_id').eq('user_id', session.user.id).maybeSingle();
-  if (error) { msg = error.message; screen = 'auth'; return render(); }
+  if (error) {
+    if (isConnectivityError(error)) return showConnectProblem(navigator.onLine ? 'server' : 'offline');
+    msg = error.message; screen = 'auth'; return render();
+  }
   if (!data) { screen = 'household'; return render(); }
   cloud.hid = data.household_id;
   await enterApp(false);
@@ -277,25 +367,32 @@ async function initCloud() {
   const cfg = sbConfig();
   if (!cfg) { screen = lsGet(LOCAL_ONLY_KEY) ? 'app' : 'setup'; return render(); }
   if (!window.supabase) { msg = 'Could not load the database library.'; screen = 'setup'; return render(); }
-  sb = window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
-  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && cloud.on) { stopCloud(); screen = 'auth'; render(); } });
+  if (!sb) {
+    sb = window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && cloud.on) { stopCloud(); screen = 'auth'; render(); } });
+  }
   let session = null;
   try { session = (await sb.auth.getSession()).data.session; } catch (e) { /* offline */ }
-  const cached = (() => { try { return JSON.parse(lsGet(CLOUD_KEY)); } catch (e) { return null; } })();
+  const cached = cachedCloud();
   if (!session && cached && !navigator.onLine) { Object.assign(cloud, cached); return enterApp(true); }
+  if (!session && !navigator.onLine) return showConnectProblem('offline');
   if (!session) { screen = 'auth'; return render(); }
   if (cached && !navigator.onLine) { Object.assign(cloud, cached); return enterApp(true); }
   await routeAfterAuth(session);
 }
 function stopCloud() {
-  cloud.on = false; clearTimeout(pushTimer);
+  cloud.on = false; clearTimeout(pushTimer); net.problem = null; net.recovered = false; net.retryDelay = 10000;
   if (channel && sb) sb.removeChannel(channel); channel = null;
   synced.config = ''; synced.months = {};
 }
 async function signOut() {
-  if (cloud.on) await pushNow();
+  if (cloud.on) {
+    await pushNow();
+    const n = pendingCount();
+    if (n && !confirm(`${n} change${n === 1 ? '' : 's'} on this device ${n === 1 ? "hasn't" : "haven't"} synced yet and would be lost if you sign out. Sign out anyway?`)) return;
+  }
   try { await sb.auth.signOut(); } catch (e) { /* ignore */ }
-  stopCloud(); lsSet(CLOUD_KEY, null);
+  stopCloud(); lsSet(CLOUD_KEY, null); lsSet(SYNCED_KEY, null); snapshotKnown = false; authEmail = '';
   const th = S.settings.theme; S = defaultState(); S.settings.theme = th; saveLocal(); // do not leave household data on a device after sign-out; the theme stays
   cloud.hid = null; authMode = 'signin'; msg = ''; screen = 'auth'; render();
 }
@@ -313,6 +410,11 @@ const IC = {
   pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   shuffle: '<path d="m18 14 4 4-4 4"/><path d="m18 2 4 4-4 4"/><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22"/><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"/><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"/>',
+  'wifi-off': '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  'cloud-off': '<path d="m2 2 20 20"/><path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"/><path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"/>',
+  'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  'circle-alert': '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+  'circle-check': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
 const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
@@ -339,10 +441,16 @@ function viewSetup() {
 function viewAuth() {
   const up = authMode === 'signup';
   return cardScreen(up ? 'Create your account' : 'Welcome back', `<form data-act="auth" class="stack">
-    <input type="email" placeholder="Email" autocomplete="email" required>
+    <input type="email" placeholder="Email" autocomplete="email" value="${esc(authEmail)}" required>
     <input type="password" placeholder="Password, at least 6 characters" minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}" required>
     <div class="btnrow"><button class="btn primary">${up ? 'Sign up' : 'Sign in'}</button>
     <button type="button" class="btn ghost" data-act="authmode">${up ? 'I have an account' : 'Create account'}</button></div></form>`);
+}
+function viewOffline() {
+  const off = connectKind === 'offline', has = !!cachedCloud();
+  return cardScreen(off ? "You're offline" : "Can't reach the database",
+    `<p class="note" style="margin-top:0">${off ? 'Connect to the internet to sign in and sync your household.' : "The shared database isn't responding right now."} ${has ? 'You can open the data saved on this device in the meantime.' : 'Try again in a moment.'}</p>
+    <div class="btnrow"><button class="btn primary" data-act="retry-connect">${ic('refresh-cw')}Try again</button>${has ? '<button class="btn" data-act="use-saved">Open saved data</button>' : ''}</div>`);
 }
 function viewHousehold() {
   return cardScreen('Set up your household', `<p class="note">Signed in as ${esc(cloud.email)}. One of you creates the household, the other joins with its invite code.</p>
@@ -504,13 +612,14 @@ function viewSettings() {
 }
 
 const views = { month: viewMonth, savings: viewSavings, history: viewHistory, settings: viewSettings };
-const screens = { setup: viewSetup, auth: viewAuth, household: viewHousehold, loading: () => '' };
+const screens = { setup: viewSetup, auth: viewAuth, household: viewHousehold, offline: viewOffline, loading: () => '' };
 function render() {
   $app.innerHTML = screen === 'app' ? views[tab]() : screens[screen]();
   $app.classList.toggle('wide', screen === 'app' && tab === 'savings');
   document.getElementById('tabs').hidden = screen !== 'app';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   tintCards();
+  renderNetBar();
   if (focusAfterRender) { const el = document.querySelector(focusAfterRender); focusAfterRender = null; if (el) el.focus(); }
 }
 // Savings tab only: one soft random colour per card, different for each; the big total card (.hero) stays neutral
@@ -630,6 +739,10 @@ document.addEventListener('click', e => {
     case 'cat-del': S.categories.splice(+t.dataset.i, 1); save(); break;
     case 'src-del': S.sources.splice(+t.dataset.i, 1); save(); break;
     case 'signout': signOut(); return;
+    case 'net-retry': retryNow(); return;
+    case 'net-signin': screen = 'auth'; authMode = 'signin'; msg = 'Sign in again to keep syncing. Your changes on this device are kept.'; render(); return;
+    case 'retry-connect': msg = ''; screen = 'loading'; render(); initCloud(); return;
+    case 'use-saved': { const c = cachedCloud(); if (c) { Object.assign(cloud, c); enterApp(true); } return; }
     case 'authmode': authMode = authMode === 'signup' ? 'signin' : 'signup'; msg = ''; break;
     case 'localonly': lsSet(LOCAL_ONLY_KEY, '1'); screen = 'app'; msg = ''; break;
     case 'gosetup': lsSet(LOCAL_ONLY_KEY, null); screen = 'setup'; msg = ''; break;
@@ -651,6 +764,7 @@ document.addEventListener('click', e => {
   render();
 });
 async function doAuth(email, password) {
+  authEmail = email;
   msg = 'Working…'; render();
   try {
     if (authMode === 'signup') {
@@ -662,14 +776,14 @@ async function doAuth(email, password) {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     msg = ''; await routeAfterAuth(data.session);
-  } catch (e) { msg = e.message || 'Something went wrong.'; render(); }
+  } catch (e) { msg = friendlyError(e); render(); }
 }
 async function doCreateHousehold(name) {
   try {
     const { data, error } = await sb.rpc('create_household', { p_name: name, p_config: configOf() });
     if (error) throw error;
     cloud.hid = data; msg = ''; await enterApp(false);
-  } catch (e) { msg = e.message; render(); }
+  } catch (e) { msg = friendlyError(e); render(); }
 }
 async function doJoinHousehold(code) {
   try {
@@ -677,7 +791,7 @@ async function doJoinHousehold(code) {
     if (error) throw error;
     S.months = {}; // the household's data replaces whatever is on this device
     cloud.hid = data; msg = ''; await enterApp(false);
-  } catch (e) { msg = e.message; render(); }
+  } catch (e) { msg = friendlyError(e); render(); }
 }
 document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.act === 'imp-text') imp.text = e.target.value; });
 document.addEventListener('submit', e => {
@@ -742,10 +856,11 @@ document.addEventListener('change', e => {
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return;
-  if (cloud.on) { try { await pushNow(); await pull(); setStatus('Synced ✓'); } catch (e) { setStatus('Offline — showing saved data'); } }
+  if (cloud.on) await syncAll();
   softRender(); maybeNotify();
 });
-window.addEventListener('online', () => { if (cloud.on) { pushNow(); pull().then(() => { subscribe(); softRender(); }).catch(() => {}); } });
+window.addEventListener('online', async () => { renderNetBar(); if (cloud.on) { setStatus('Syncing…'); if (await syncAll()) { subscribe(); softRender(); } } });
+window.addEventListener('offline', () => { if (cloud.on) setStatus(statusFor('offline')); renderNetBar(); });
 applyTheme();
 screen = 'loading';
 render();

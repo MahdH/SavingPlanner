@@ -246,16 +246,19 @@ main.wide { max-width: 900px; }
    Strength 10%, blur 60px. Each hue has a pale tone for the glow and a deeper "ink" for titles and progress. */
 :root {
   --blur: 60px; --tint: .1; --tint-scale: 1;
+  --warn-bg: #fff3d1; --warn-fg: #6b4300; --ok-bg: #dff5e5; --ok-fg: #14532d;
   --h0: 255 180 130; --h1: 130 220 185; --h2: 255 160 195; --h3: 130 185 255; --h4: 185 160 255;
   --i0: 214 120 60;  --i1: 38 160 115;  --i2: 214 70 125;  --i3: 50 120 230;  --i4: 120 90 220;
 }
 :root[data-theme="dark"] {
+  --warn-bg: #3a2e12; --warn-fg: #fcd98a; --ok-bg: #12301d; --ok-fg: #86efac;
   --tint-scale: .4;
   --h0: 255 140 90; --h1: 40 190 140; --h2: 255 90 150; --h3: 60 130 255; --h4: 140 90 255;
   --i0: 255 165 115; --i1: 80 205 155; --i2: 255 125 175; --i3: 105 165 255; --i4: 175 145 255;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
+    --warn-bg: #3a2e12; --warn-fg: #fcd98a; --ok-bg: #12301d; --ok-fg: #86efac;
     --tint-scale: .4;
     --h0: 255 140 90; --h1: 40 190 140; --h2: 255 90 150; --h3: 60 130 255; --h4: 140 90 255;
     --i0: 255 165 115; --i1: 80 205 155; --i2: 255 125 175; --i3: 105 165 255; --i4: 175 145 255;
@@ -305,3 +308,16 @@ body:has(#goalDialog[open]) { overflow: hidden; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { #goalDialog, #goalDialog::backdrop { animation: none; } }
+
+/* connection banner: offline, database down, session expired */
+#netbar { position: sticky; top: 0; z-index: 30; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 0; pointer-events: none; }
+#netbar[hidden] { display: none; }
+.netbar-in { pointer-events: auto; max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; font-size: .875rem;
+  box-shadow: 0 0 0 1px var(--ss-line), 0 10px 28px -14px rgba(0,0,0,.35); }
+.netbar-in.warn { background: var(--warn-bg); color: var(--warn-fg); } .netbar-in.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.netbar-in .btn { height: 30px; color: var(--ss-text-strong); }
+.netbar-t { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 1px; } .netbar-t b { font-weight: 600; } .netbar-t span { opacity: .92; }
+@media (max-width: 460px) { .netbar-in { flex-wrap: wrap; } .netbar-t { flex-basis: calc(100% - 40px); } .netbar-in .btn { margin-left: 30px; } }
+
+/* screens without the sidebar (sign-in, can't-connect) use the whole width on desktop */
+@media (min-width: 900px) { body:has(#tabs[hidden]) { padding-left: 0; } }
