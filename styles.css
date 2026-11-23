@@ -35,7 +35,11 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--ss-canvas); color: var(--ss-text-strong); font: 15px/1.4 var(--ss-font);
   letter-spacing: -.005em; -webkit-font-smoothing: antialiased;
-  padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) calc(76px + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px); }
+/* Installed on an iPhone's home screen the page runs edge to edge, under the status bar.
+   The padding above keeps content clear of it; this strip sits behind the clock and battery
+   (always white text there) so they stay readable. It has no height where there is no inset. */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: #111113; z-index: 40; pointer-events: none; }
 main { max-width: 640px; margin: 0 auto; padding: 8px 16px 32px; }
 button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
@@ -53,15 +57,15 @@ h2 { font-size: .8125rem; font-weight: 500; color: var(--ss-text); margin: 28px 
 
 /* navigation */
 #tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--ss-surface);
-  border-top: 1px solid var(--ss-line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 2px; }
+  border-top: 1px solid var(--ss-line); padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); gap: 2px; }
 #tabs[hidden] { display: none; }
 #tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; border: 0;
   background: none; color: var(--ss-text-faint); font-size: .6875rem; font-weight: 500; border-radius: var(--ss-radius-md); }
 #tabs button.on { color: var(--ss-accent-text); }
 @media (min-width: 900px) {
-  body { padding: 0 0 0 var(--side); }
-  #tabs { top: 0; right: auto; bottom: 0; width: var(--side); flex-direction: column; border-top: 0;
-    border-right: 1px solid var(--ss-line); padding: 20px 12px; gap: 2px; align-content: start; }
+  body { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 calc(var(--side) + env(safe-area-inset-left, 0px)); }
+  #tabs { top: 0; right: auto; bottom: 0; width: calc(var(--side) + env(safe-area-inset-left, 0px)); flex-direction: column; border-top: 0;
+    border-right: 1px solid var(--ss-line); padding: calc(20px + env(safe-area-inset-top, 0px)) 12px 20px calc(12px + env(safe-area-inset-left, 0px)); gap: 2px; align-content: start; }
   #tabs button { flex: none; flex-direction: row; gap: 10px; padding: 9px 12px; font-size: .875rem; }
   #tabs button svg { width: 18px; height: 18px; }
   #tabs button.on { background: var(--ss-accent-soft); }
@@ -310,7 +314,7 @@ body:has(#goalDialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { #goalDialog, #goalDialog::backdrop { animation: none; } }
 
 /* connection banner: offline, database down, session expired */
-#netbar { position: sticky; top: 0; z-index: 30; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 0; pointer-events: none; }
+#netbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 30; padding: 8px 16px 0; pointer-events: none; }
 #netbar[hidden] { display: none; }
 .netbar-in { pointer-events: auto; max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; font-size: .875rem;
   box-shadow: 0 0 0 1px var(--ss-line), 0 10px 28px -14px rgba(0,0,0,.35); }
@@ -320,4 +324,4 @@ body:has(#goalDialog[open]) { overflow: hidden; }
 @media (max-width: 460px) { .netbar-in { flex-wrap: wrap; } .netbar-t { flex-basis: calc(100% - 40px); } .netbar-in .btn { margin-left: 30px; } }
 
 /* screens without the sidebar (sign-in, can't-connect) use the whole width on desktop */
-@media (min-width: 900px) { body:has(#tabs[hidden]) { padding-left: 0; } }
+@media (min-width: 900px) { body:has(#tabs[hidden]) { padding-left: env(safe-area-inset-left, 0px); } }
