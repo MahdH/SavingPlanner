@@ -8,6 +8,7 @@
      SUPABASE_URL       required   same Project URL as config.js
      SUPABASE_ANON_KEY  required   same anon/publishable key as config.js
      GEMINI_MODEL       optional   default: gemini-flash-latest
+     GEMINI_FALLBACK_MODEL optional default: gemini-flash-lite-latest (tried when the main model is busy or over its free limit)
      AI_DAILY_CAP       optional   files per household per day, default 30  */
 
 const MAX_B64 = 4200000;                 // about 3 MB of file once base64-encoded (Vercel's request limit is 4.5 MB)
@@ -145,38 +146,67 @@ async function handler(req, res) {
     if (!info || info.allowed !== true) return fail(res, 429, 'daily_cap', `Daily AI limit reached (${limit} files). It resets tomorrow.`, { limit });
   } catch (e) { return fail(res, 502, 'cap_failed', "Couldn't check the daily AI limit. Try again in a moment."); }
 
-  const model = env('GEMINI_MODEL') || 'gemini-flash-latest';
-  const url = `${env('GEMINI_BASE') || 'https://generativelanguage.googleapis.com'}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const t0 = Date.now(), budget = Number(env('GEMINI_BUDGET_MS')) || 55000, backoffBase = Number(env('GEMINI_BACKOFF_MS')) || 1000, attemptMs = Number(env('GEMINI_TIMEOUT_MS')) || 40000;
+  const models = [env('GEMINI_MODEL') || 'gemini-flash-latest'];
+  const spare = env('GEMINI_FALLBACK_MODEL') || 'gemini-flash-lite-latest';      // used when the main model is overloaded, slow or out of free quota
+  if (spare && spare !== models[0]) models.push(spare);
+  const urlFor = m => `${env('GEMINI_BASE') || 'https://generativelanguage.googleapis.com'}/v1beta/models/${encodeURIComponent(m)}:generateContent`;
   const base = {
     systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: data.replace(/\s+/g, '') } },
       { text: `Today's date is ${today}. Categories: ${JSON.stringify(categories)}. Extract the transactions as JSON.` }] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 16384 },
   };
-  const withSchema = JSON.parse(JSON.stringify(base)); withSchema.generationConfig.responseSchema = SCHEMA;
+  // Reading a list of purchases needs little reasoning, and long "thinking" is what made requests slow: ask for as little as the model allows.
+  const THINK = [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null];   // newer models, 2.5 models, then no setting at all
+  const bodyFor = (ti, withSchema) => {
+    const b = Object.assign({}, base, { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 16384 } });
+    if (THINK[ti]) b.generationConfig.thinkingConfig = THINK[ti];
+    if (withSchema) b.generationConfig.responseSchema = SCHEMA;
+    return b;
+  };
+  const sleep = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
+  const note = o => console.error('[extract]', JSON.stringify(o));      // status and Google's error text only: never the file, the key or the answer
 
-  let attempt = 0, useSchema = true, result = null;
-  while (attempt < 3) {
-    attempt++;
-    let r;
-    try { r = await callGemini(url, key, useSchema ? withSchema : base, Number(env('GEMINI_TIMEOUT_MS')) || 52000); }
-    catch (e) { return e && e.name === 'AbortError' ? fail(res, 504, 'timeout', 'Reading the file took too long. Try a smaller file or fewer pages.') : fail(res, 502, 'gemini_unreachable', "Can't reach Google's AI service right now. Try again in a moment."); }
-    const apiMsg = String(r.json && r.json.error && r.json.error.message || '');
-    if (r.status === 400 && useSchema && /schema|enum|nullable|unknown name|invalid value/i.test(apiMsg)) { useSchema = false; continue; }   // model rejected the schema format: ask without it
-    if (r.status === 429) return fail(res, 429, 'gemini_quota', "Google's free AI limit was reached. Try again in a few minutes or tomorrow.");
-    if (r.status === 401 || r.status === 403) return fail(res, 502, 'gemini_key', 'Google rejected the API key. Check GEMINI_API_KEY in Vercel.');
-    if (r.status === 404) return fail(res, 502, 'gemini_model', `The AI model "${model}" is not available. Set GEMINI_MODEL in Vercel to a current model.`);
-    if (r.status >= 500) return fail(res, 502, 'gemini_unavailable', "Google's AI service is having trouble. Try again in a moment.");
-    if (r.status !== 200 || !r.json) return fail(res, 502, 'gemini_failed', 'The AI could not read this file.');
+  let mi = 0, ti = 0, useSchema = true, strikes = 0, parseFails = 0, backoff = backoffBase, last = { status: 502, code: 'gemini_failed', message: 'The AI could not read this file.' }, result = null;
+  for (let n = 0; n < 8 && !result; n++) {
+    const remaining = budget - (Date.now() - t0);
+    if (remaining < 3000) break;
+    const started = Date.now(); let r;
+    try { r = await callGemini(urlFor(models[mi]), key, bodyFor(ti, useSchema), Math.min(attemptMs, remaining - 500)); }
+    catch (e) {
+      const timedOut = e && e.name === 'AbortError';
+      note({ model: models[mi], error: timedOut ? 'timeout' : String(e && e.message || e).slice(0, 120), ms: Date.now() - started });
+      last = timedOut ? { status: 504, code: 'timeout', message: 'Reading the file took too long. Try a smaller file or fewer pages.' }
+                      : { status: 502, code: 'gemini_unreachable', message: "Can't reach Google's AI service right now. Try again in a moment." };
+      if (mi < models.length - 1) { mi++; strikes = 0; continue; }       // try the other model instead of waiting
+      if (timedOut) break;
+      await sleep(Math.min(backoff, remaining - 4000)); backoff *= 2; continue;
+    }
+    const apiMsg = String(r.json && r.json.error && r.json.error.message || '').replace(/\s+/g, ' ').slice(0, 240);
+    note({ model: models[mi], status: r.status, ms: Date.now() - started, think: THINK[ti] ? Object.keys(THINK[ti])[0] : 'none', schema: useSchema, message: apiMsg || undefined });
+    if (r.status === 400 && /think/i.test(apiMsg) && ti < THINK.length - 1) { ti++; continue; }                                       // this model does not take that thinking setting
+    if (r.status === 400 && useSchema && /schema|enum|nullable|unknown name|invalid value/i.test(apiMsg)) { useSchema = false; continue; }   // it rejected the schema format
+    if (r.status === 429) { last = { status: 429, code: 'gemini_quota', message: "Google's free AI limit was reached. Try again in a few minutes or tomorrow." }; if (mi < models.length - 1) { mi++; continue; } break; }   // limits are per model: try the other
+    if (r.status === 401 || r.status === 403) return fail(res, 502, 'gemini_key', 'Google rejected the API key. Check GEMINI_API_KEY in Vercel.', { detail: `${r.status}${apiMsg ? ': ' + apiMsg : ''}` });
+    if (r.status === 404) {
+      if (mi > 0) { models.splice(mi, 1); mi = 0; continue; }                      // the spare model does not exist: carry on without it
+      return fail(res, 502, 'gemini_model', `The AI model "${models[0]}" is not available. Set GEMINI_MODEL in Vercel to a current model.`, { detail: apiMsg || '404' });
+    }
+    if (r.status >= 500) {                                                           // Google is at capacity: wait a little, then retry, then switch model
+      last = { status: 502, code: 'gemini_unavailable', message: "Google's AI service is having trouble. Try again in a moment.", detail: `${r.status}${apiMsg ? ': ' + apiMsg : ''}` };
+      if (++strikes >= 2 && mi < models.length - 1) { mi++; strikes = 0; } else await sleep(Math.min(backoff * (1 + Math.random() * 0.4), remaining - 4000));
+      backoff *= 2; continue;
+    }
+    if (r.status !== 200 || !r.json) { last = { status: 502, code: 'gemini_failed', message: 'The AI could not read this file.', detail: `${r.status}${apiMsg ? ': ' + apiMsg : ''}` }; break; }
     const cand = r.json.candidates && r.json.candidates[0];
     if (r.json.promptFeedback && r.json.promptFeedback.blockReason) return fail(res, 422, 'blocked', 'The AI declined to read this file.');
     const text = cand && cand.content && cand.content.parts ? cand.content.parts.map(p => p.text || '').join('') : '';
     const cutOff = !!cand && cand.finishReason === 'MAX_TOKENS';
     const parsed = parseModelJson(text, cutOff);
-    if (!parsed) { if (attempt < 3) continue; return fail(res, 502, 'bad_output', 'The AI returned something unreadable. Try again.'); }
-    result = { parsed, cutOff }; break;
+    if (!parsed) { last = { status: 502, code: 'bad_output', message: 'The AI returned something unreadable. Try again.' }; if (++parseFails >= 3) break; continue; }
+    result = { parsed, cutOff };
   }
-  if (!result) return fail(res, 502, 'bad_output', 'The AI returned something unreadable. Try again.');
+  if (!result) return fail(res, last.status, last.code, last.message, Object.assign(last.limit ? { limit: last.limit } : {}, last.detail ? { detail: last.detail } : {}));
   const clean = sanitize(result.parsed, categories, new Date().getUTCFullYear());
   return send(res, 200, { ok: true, document: clean.document, transactions: clean.transactions, dropped: clean.dropped, truncated: result.cutOff || clean.truncated });
 }

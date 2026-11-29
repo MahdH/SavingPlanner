@@ -18,7 +18,7 @@ const AI_MSG = {
 };
 function aiMessage(e) {
   if (!navigator.onLine) return "You're offline. Connect and try again.";
-  if (e && e.fromServer && e.message) return e.message;
+  if (e && e.fromServer && e.message) return e.detail ? `${e.message} (${e.detail})` : e.message;   // detail = what Google said, so a problem can be reported exactly
   if (e && e.code === 'dup') return `Same file as ${e.extra}. Skipped.`;
   if (e && AI_MSG[e.code]) return AI_MSG[e.code];
   if (e instanceof TypeError) return "Can't reach the server. Check your connection and try again.";
@@ -97,7 +97,7 @@ async function aiExtract(prep) {
   });
   let j = null; try { j = await r.json(); } catch (e) { /* not JSON: a platform error page */ }
   if (j && j.ok) { if (!j.transactions.length) throw aiErr('empty'); return j; }
-  if (j && j.message) throw Object.assign(new Error(j.message), { fromServer: true, code: j.code });
+  if (j && j.message) throw Object.assign(new Error(j.message), { fromServer: true, code: j.code, detail: j.detail });
   if (r.status === 404 || r.status === 405) throw aiErr('not_set_up');
   if (r.status === 413) throw aiErr('too_big');
   throw aiErr('server_fail');
