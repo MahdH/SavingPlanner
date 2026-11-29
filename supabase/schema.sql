@@ -76,3 +76,29 @@ do $$ begin
   begin alter publication supabase_realtime add table public.months;     exception when duplicate_object then null; end;
   begin alter publication supabase_realtime add table public.households; exception when duplicate_object then null; end;
 end $$;
+
+-- Daily cap for AI file reading: one count per file, per household per day.
+-- The table has no policies, so it can only be reached through bump_ai_usage().
+create table if not exists public.ai_usage (
+  household_id uuid not null references public.households(id) on delete cascade,
+  day          date not null,
+  count        int  not null default 0,
+  primary key (household_id, day)
+);
+alter table public.ai_usage enable row level security;
+
+create or replace function public.bump_ai_usage(p_limit int default 30) returns json
+language plpgsql security definer set search_path = public as $$
+declare hid uuid := public.my_household(); d date := (now() at time zone 'utc')::date; c int;
+begin
+  if hid is null then raise exception 'not in a household'; end if;
+  insert into ai_usage (household_id, day, count) values (hid, d, 0) on conflict do nothing;
+  update ai_usage set count = count + 1 where household_id = hid and day = d and count < greatest(p_limit, 1) returning count into c;
+  if c is null then
+    select count into c from ai_usage where household_id = hid and day = d;
+    return json_build_object('allowed', false, 'used', c, 'limit', p_limit);
+  end if;
+  return json_build_object('allowed', true, 'used', c, 'limit', p_limit);
+end $$;
+revoke all on function public.bump_ai_usage(int) from public, anon;
+grant execute on function public.bump_ai_usage(int) to authenticated;

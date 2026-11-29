@@ -34,6 +34,30 @@ Deploy this folder to any static host — GitHub Pages, Vercel, Netlify or Cloud
 1. First person: open the app → *Create account* → *Create household*. Existing data on that device is uploaded.
 2. Settings shows an **invite code**. Second person: *Create account* → *Join* → enter the code.
 
+## 5. AI import and Tags (optional)
+
+Read statements and receipts (PDF or photo) with Google Gemini. A small server function (`api/extract.js`) keeps the key safe, so setup has four steps:
+
+1. **Run the latest `supabase/schema.sql`** in Supabase (SQL Editor). It adds the daily AI limit. Safe to run again.
+2. **Get a Gemini key** at https://aistudio.google.com/apikey (free tier works). Never paste it into the app or into chat.
+3. **Add environment variables** in Vercel (Project, Settings, Environment Variables), then redeploy:
+
+   | Name | Value |
+   |---|---|
+   | `GEMINI_API_KEY` | your key from step 2 |
+   | `SUPABASE_URL` | the same Project URL as `config.js` |
+   | `SUPABASE_ANON_KEY` | the same anon/publishable key as `config.js` |
+   | `GEMINI_MODEL` | optional, defaults to `gemini-flash-latest` |
+   | `AI_DAILY_CAP` | optional, files per household per day, default 30 |
+
+4. **Try it**: Settings, Import with AI, drop a statement. You review every line before anything is added.
+
+How it works: each purchase goes into the month of its own date, so a statement that spans two months fills both. Lines you already imported are marked "Already added". Payments, transfers and income are skipped. Pick which card a statement belongs to; **Settings, Cards** lists your cards.
+
+**Tags** (menu) totals the purchases per merchant and per card over time. Tap the pencil to rename a tag; renaming a merchant to a name that exists merges the two.
+
+Privacy: on Gemini's free tier Google may use uploads to improve its products. Crop out your name, address and card number before uploading, or turn on billing in Google AI Studio to opt out. Files go straight to Google and are not stored by this app.
+
 ## Notes
 
 - Months sync as whole records; if you both edit the same month at the same second, the last save wins. Edits at different times (or in different months) never clash.

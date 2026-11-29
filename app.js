@@ -16,6 +16,8 @@ function defaultState() {
       { name: 'Home Appliance' }, { name: 'Other' },
     ],
     accounts: ['Savings account', 'TFSA', 'RRSP', 'Bitcoin'], // where savings can go; edited in Settings
+    cards: [],          // credit cards: { id, name, last4? }; a purchase can be tagged with one
+    merchantNames: {},  // names you gave merchants on the Tags page: normalised statement name -> your name
     goals: [{ id: uid(), name: 'Home saving', pct: 17, account: '', hue: Math.floor(Math.random() * 5) }], // template for new months
     months: {},
     notified: {},
@@ -233,13 +235,15 @@ function isPristine(m) {
   return !Object.values(m.income || {}).some(l => l.length) && !(m.done && Object.values(m.done).some(Boolean)) && !(m.deposits && Object.values(m.deposits).some(l => l.length)) &&
     Object.values(m.expenses || {}).every(l => l.every(e => e.note === 'Recurring'));
 }
-const configOf = () => ({ sources: S.sources, categories: S.categories, goals: S.goals, accounts: S.accounts, currency: S.settings.currency, midDay: S.settings.midDay });
+const configOf = () => ({ sources: S.sources, categories: S.categories, goals: S.goals, accounts: S.accounts, cards: S.cards, merchantNames: S.merchantNames, currency: S.settings.currency, midDay: S.settings.midDay });
 function applyConfig(c) {
   if (!c || typeof c !== 'object') return;
   if (c.sources) S.sources = c.sources;
   if (c.categories) S.categories = c.categories;
   if (c.goals) { S.goals = c.goals; if (assignGoalHues(S.goals)) cfgHueAssigned = true; }
   if (c.accounts) S.accounts = c.accounts;
+  if (c.cards) S.cards = c.cards;
+  if (c.merchantNames) S.merchantNames = c.merchantNames;
   if (c.currency) S.settings.currency = c.currency;
   if (c.midDay) S.settings.midDay = c.midDay;
 }
@@ -415,6 +419,8 @@ const IC = {
   'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   'circle-alert': '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
   'circle-check': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  'file-text': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
 const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
@@ -471,8 +477,11 @@ function accountSection() {
 
 /* ---------- views ---------- */
 function entryRows(kind, name, list) {
-  const rows = list.map(e => `<div class="entry"><span>${esc(e.note || 'Entry')}</span><span class="entry-r"><span class="amt">${money(e.amt)}</span>
-    ${iconBtn('del', 'x', 'Delete entry', `data-kind="${kind}" data-name="${esc(name)}" data-id="${e.id}"`)}</span></div>`).join('');
+  const rows = list.map(e => {
+    const card = cardOfEntry(e), title = e.merchant ? merchantLabel(e) : (e.note || 'Entry');
+    const sub = [e.date ? shortDate(e.date) : '', card ? card.name : '', e.merchant && e.note ? e.note : ''].filter(Boolean).map(esc).join(' · ');
+    return `<div class="entry"><span class="entry-t"><span>${esc(title)}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="entry-r"><span class="amt">${money(e.amt)}</span>
+    ${iconBtn('del', 'x', 'Delete entry', `data-kind="${kind}" data-name="${esc(name)}" data-id="${e.id}"`)}</span></div>`; }).join('');
   return `<div class="entries">${rows}
     <form class="addform" data-act="add" data-kind="${kind}" data-name="${esc(name)}">
       <input type="number" step="0.01" inputmode="decimal" placeholder="Amount" required aria-label="Amount">
@@ -581,6 +590,8 @@ function viewSettings() {
     ${iconBtn('src-del', 'x', 'Remove source', `data-i="${i}"`)}</div>`).join('');
   const accs = S.accounts.map((a, i) => `<div class="line edit"><input type="text" value="${esc(a)}" data-act="acc-name" data-i="${i}" aria-label="Account name">
     ${iconBtn('acc-del', 'x', 'Remove account', `data-i="${i}"`)}</div>`).join('');
+  const cardsHtml = S.cards.map((c, i) => `<div class="line edit"><input type="text" value="${esc(c.name)}" data-act="card-name" data-i="${i}" maxlength="40" aria-label="Card name">${c.last4 ? `<span class="muted last4">••${esc(c.last4)}</span>` : ''}
+    ${iconBtn('card-del', 'x', 'Remove card', `data-i="${i}"`)}</div>`).join('');
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   return `<header class="monthnav plain"><h1>Settings</h1></header>
   <h2>Appearance</h2><div class="group pad"><div class="seg" role="group" aria-label="Theme">
@@ -596,6 +607,9 @@ function viewSettings() {
   <h2>Currency</h2><div class="group"><div class="line"><span>Symbol</span><input type="text" class="narrow" value="${esc(S.settings.currency)}" data-act="currency"></div></div>
   <h2>People</h2><div class="group">${srcs}</div>
   <form class="inline" data-act="src-add"><input type="text" placeholder="Add a person or source" required><button class="btn">${ic('plus')}Add</button></form>
+  <h2>Cards</h2><div class="group">${cardsHtml || '<div class="empty">No cards yet. Add the cards your statements come from.</div>'}</div>
+  <form class="inline" data-act="card-add"><input type="text" placeholder="Add a card, like Visa Blue" maxlength="40" required><button class="btn">${ic('plus')}Add</button></form>
+  <p class="note">Cards tag your purchases so the Tags page can total what each card was used for.</p>
   <h2>Savings accounts</h2><div class="group">${accs}</div>
   <form class="inline" data-act="acc-add"><input type="text" placeholder="Add an account, like RESP" required><button class="btn">${ic('plus')}Add</button></form>
   <p class="note">These show up as choices on each savings goal.</p>
@@ -607,11 +621,12 @@ function viewSettings() {
     <label class="btn">Restore backup<input type="file" accept=".json" data-act="restore" hidden></label></div>
 
     </div>
+  <h2>Import with AI</h2>${aiPanel()}
   <h2>Import past months</h2><div class="group pad">${importPanel()}</div>
   ${cloud.on ? '' : '<div class="btnrow" style="margin-top:20px"><button class="btn danger" data-act="wipe">Erase all data</button></div>'}`;
 }
 
-const views = { month: viewMonth, savings: viewSavings, history: viewHistory, settings: viewSettings };
+const views = { month: viewMonth, savings: viewSavings, history: viewHistory, tags: viewTags, settings: viewSettings };
 const screens = { setup: viewSetup, auth: viewAuth, household: viewHousehold, offline: viewOffline, loading: () => '' };
 function render() {
   $app.innerHTML = screen === 'app' ? views[tab]() : screens[screen]();
@@ -735,6 +750,10 @@ document.addEventListener('click', e => {
     case 'dep-fill': { const f = t.closest('form'); f.querySelector('input').value = t.dataset.left; f.querySelector('input').focus(); return; }
     case 'shuffle': { S.settings.hueOrder = randomPerm(); assignGoalHues(S.goals, true); save(); break; }   // new random colours; goal colours are shared with your partner
     case 'theme': S.settings.theme = t.dataset.v; applyTheme(); save(); break;
+    case 'card-del': { const c = S.cards[+t.dataset.i]; if (!c) break;
+      const used = Object.values(S.months).reduce((n, m) => n + Object.values(m.expenses || {}).reduce((a, l) => a + l.filter(e => e.card === c.id).length, 0), 0);
+      if (used && !confirm(`${used} purchase${used === 1 ? ' is' : 's are'} tagged with ${c.name}. They stay, but lose this card tag. Remove it?`)) return;
+      S.cards.splice(+t.dataset.i, 1); save(); break; }
     case 'acc-del': S.accounts.splice(+t.dataset.i, 1); save(); break;
     case 'cat-del': S.categories.splice(+t.dataset.i, 1); save(); break;
     case 'src-del': S.sources.splice(+t.dataset.i, 1); save(); break;
@@ -813,6 +832,7 @@ document.addEventListener('submit', e => {
       mo.deposits = mo.deposits || {}; (mo.deposits[g.id] = mo.deposits[g.id] || []).push({ id: uid(), amt, account: acct, date: inMonth ? `${keyOf(today)}-${pad(today.getDate())}` : '' });
       g.account = acct; syncTemplate(g); addingDep.delete(g.id); break; }
     case 'goal-add': { const g = { id: uid(), name: v1.trim(), pct: Math.max(0, parseFloat(v2) || 0), account: '', hue: nextHue() }; S.goals.push(g); ensureMonth(cur).plan.push({ ...g }); closeGoalDialog(); break; }
+    case 'card-add': { const n = v1.trim().slice(0, 40); if (n && !S.cards.some(c => c.name.toLowerCase() === n.toLowerCase())) S.cards.push({ id: uid(), name: n }); break; }
     case 'acc-add': { const n = v1.trim(); if (n && !S.accounts.includes(n)) S.accounts.push(n); break; }
     case 'cat-add': S.categories.push({ name: v1.trim() }); break;
     case 'src-add': S.sources.push(v1.trim()); break;
@@ -825,6 +845,7 @@ document.addEventListener('change', e => {
   switch (a) {
     case 'goal-name': { const g = findGoal(t.dataset.id); g.name = t.value; syncTemplate(g); save(); renderSoon(); return; }
     case 'goal-val': { const g = findGoal(t.dataset.id); g.pct = Math.max(0, parseFloat(t.value) || 0); syncTemplate(g); save(); renderSoon(); return; }
+    case 'card-name': { const c = S.cards[i], nv = t.value.trim().slice(0, 40); if (c && nv && nv !== c.name && !S.cards.some(x => x !== c && x.name.toLowerCase() === nv.toLowerCase())) c.name = nv; break; }
     case 'acc-name': { const old = S.accounts[i], nv = t.value.trim();
       if (nv && nv !== old && !S.accounts.includes(nv)) { S.accounts[i] = nv;
         S.goals.forEach(g => { if (g.account === old) g.account = nv; });
