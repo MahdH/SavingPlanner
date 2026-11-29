@@ -2,7 +2,7 @@
 
 An installable web app (PWA) for tracking monthly income, expenses and savings goals, with a **shared database** so two people see the same data live. Modelled on a Google Sheet budget.
 
-- **Month**: income per person, expenses per category (several entries each), totals, balance, "spendings without fixed expenses". Fixed categories (Rent) can auto-fill every month.
+- **Month**: income per person, expenses per category (several entries each), totals, balance, "spendings without fixed expenses". Fixed expenses (rent, internet, ...) are added under a category in Settings and fill every new month. Drag an expense by its grip to move it to another category (or use the arrow keys on the grip).
 - **Savings**: allocate a % of the month's income to goals (e.g. 17% Home), see the amount, tick them off once moved.
 - **History**: month by month income, spending, balance and amount saved. Import old sheet data as CSV (`month,type,category,amount`).
 - **Reminders**: mid-month and end-of-month — in-app banner + notification when the app is opened, and a repeating `.ics` calendar file for alerts when it's closed.

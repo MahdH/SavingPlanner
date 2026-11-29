@@ -1,4 +1,4 @@
-const CACHE = 'saving-planner-v3';
+const CACHE = 'saving-planner-v4';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './tags.js', './ai.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './config.js', './vendor/supabase.js'];
 
 self.addEventListener('install', e => {

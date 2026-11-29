@@ -39,8 +39,9 @@
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head"><h2 id="goalDialogTitle">New goal</h2>
         <button type="button" class="icon-btn" data-act="goal-modal-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
-      <label class="sheet-field"><span>Name</span><input type="text" placeholder="Home down payment" required autocomplete="off" autofocus></label>
-      <label class="sheet-field"><span>Monthly target</span><span class="suffix"><input type="number" min="0" max="100" step="0.5" inputmode="decimal" placeholder="17" required><em>% of income</em></span></label>
+      <label class="sheet-field"><span>Name</span><input type="text" name="gname" placeholder="Home down payment" required autocomplete="off" autofocus></label>
+      <div class="seg goal-mode" role="radiogroup" aria-label="Target type"><label><input type="radio" name="gmode" value="pct" checked><span>% of income</span></label><label><input type="radio" name="gmode" value="amt"><span>Fixed amount</span></label></div>
+      <label class="sheet-field"><span>Monthly target</span><span class="suffix"><input type="number" name="gval" min="0" max="100" step="0.5" inputmode="decimal" placeholder="17" required><em id="gvalUnit">% of income</em></span></label>
       <div class="btnrow"><button class="btn primary">Add goal</button><button type="button" class="btn ghost" data-act="goal-modal-close">Cancel</button></div>
     </form>
   </dialog>

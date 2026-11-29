@@ -6,11 +6,11 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* ---------- state ---------- */
 function defaultState() {
-  return {
+  const d = {
     settings: { currency: '$', notify: true, midDay: 15, theme: 'light' }, // theme: light | dark | auto (this device only)
     sources: ['Maedeh', 'Mahdi', 'Other'],
     categories: [
-      { name: 'Rent', fixed: true, auto: 1600 },
+      { name: 'Rent', fixed: true, fixedItems: [{ id: 'fx-rent', name: 'Rent', amt: 1600 }] },
       { name: 'Trip' }, { name: 'Grocery' }, { name: 'Transportation' },
       { name: 'Entertainment' }, { name: 'Eat out' }, { name: 'Clothing' },
       { name: 'Home Appliance' }, { name: 'Other' },
@@ -22,6 +22,7 @@ function defaultState() {
     months: {},
     notified: {},
   };
+  normCats(d.categories); return d;
 }
 /* ---------- card colours: random, but stored so they stay put (0 peach, 1 mint, 2 rose, 3 sky, 4 violet) ---------- */
 function randomPerm(n = 5) { const a = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -32,12 +33,22 @@ function assignGoalHues(goals, force) {
   goals.forEach(g => { if (force || !Number.isInteger(g.hue)) { g.hue = free.length ? free.shift() : Math.floor(Math.random() * 5); changed = true; } });
   return changed;
 }
+/* Fixed expenses live under a category: c.fixedItems = [{ id, name, amt }], added to every new month. Older saves had one "auto" amount per fixed category. */
+function normCats(cats) {
+  let changed = false;
+  (cats || []).forEach(c => {
+    if (!Array.isArray(c.fixedItems)) { c.fixedItems = []; if (c.fixed && c.auto > 0) c.fixedItems.push({ id: 'fx-' + String(c.name).toLowerCase().replace(/[^a-z0-9]+/g, '-'), name: c.name, amt: Number(c.auto) }); changed = true; }
+    if ('auto' in c) { delete c.auto; changed = true; }
+  });
+  return changed;
+}
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
     if (s && s.months) {
       const st = Object.assign(defaultState(), s);
       let changed = assignGoalHues(st.goals || []);
+      if (normCats(st.categories)) changed = true;
       if (!Array.isArray(st.settings.hueOrder) || st.settings.hueOrder.length !== 5) { st.settings.hueOrder = randomPerm(); changed = true; }
       if (changed) { try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } }   // keep the colours it picked
       return st;
@@ -80,7 +91,7 @@ const cls = n => (n < 0 ? 'neg' : n > 0 ? 'pos' : '');
 function ensureMonth(k) {
   if (S.months[k]) return S.months[k];
   const m = { income: {}, expenses: {}, plan: S.goals.map(g => ({ ...g })), done: {} };
-  S.categories.forEach(c => { if (c.fixed && c.auto > 0) m.expenses[c.name] = [{ id: uid(), amt: c.auto, note: 'Recurring' }]; });
+  S.categories.forEach(c => { const items = (c.fixedItems || []).filter(f => Number(f.amt) > 0); if (items.length) m.expenses[c.name] = items.map(f => ({ id: uid(), amt: Number(f.amt), note: f.name || 'Fixed', fixed: true })); });
   S.months[k] = m;
   return m;
 }
@@ -92,13 +103,12 @@ function calc(k) {
   const fixedNames = new Set(S.categories.filter(c => c.fixed).map(c => c.name));
   let expenses = 0, variable = 0;
   for (const [name, list] of Object.entries(m.expenses)) {
-    const t = sum(list);
-    expenses += t;
-    if (!fixedNames.has(name)) variable += t;
+    expenses += sum(list);
+    if (!fixedNames.has(name)) variable += sum(list.filter(e => !e.fixed));   // a fixed expense is one added from Settings (or any entry in an older "Fixed" category)
   }
   // a goal's target for the month is a % of that month's income
   const plan = (m.plan || []).map(g => {
-    const amount = round2(income * (Number(g.pct) || 0) / 100);
+    const amount = g.mode === 'amt' ? round2(Number(g.fixedAmt) || 0) : round2(income * (Number(g.pct) || 0) / 100);
     const deps = (m.deposits && m.deposits[g.id]) || [];
     const legacy = !deps.length && m.done && m.done[g.id];            // months saved before deposits existed
     const moved = deps.length ? round2(sum(deps)) : (legacy ? amount : 0);
@@ -239,7 +249,7 @@ const configOf = () => ({ sources: S.sources, categories: S.categories, goals: S
 function applyConfig(c) {
   if (!c || typeof c !== 'object') return;
   if (c.sources) S.sources = c.sources;
-  if (c.categories) S.categories = c.categories;
+  if (c.categories) { S.categories = c.categories; normCats(S.categories); }
   if (c.goals) { S.goals = c.goals; if (assignGoalHues(S.goals)) cfgHueAssigned = true; }
   if (c.accounts) S.accounts = c.accounts;
   if (c.cards) S.cards = c.cards;
@@ -256,7 +266,13 @@ function softRender() {
 /* ---------- Add goal dialog: centred modal on desktop, bottom sheet on phones (see styles.css) ---------- */
 function openGoalDialog() { const d = document.getElementById('goalDialog'); if (d && !d.open) { d.showModal(); const i = d.querySelector('input'); if (i) i.focus(); } }
 function closeGoalDialog() { const d = document.getElementById('goalDialog'); if (d && d.open) d.close(); }
-document.getElementById('goalDialog').addEventListener('close', e => e.target.querySelector('form').reset());
+document.getElementById('goalDialog').addEventListener('close', e => { const f = e.target.querySelector('form'); f.reset(); syncGoalMode(f); });
+function syncGoalMode(f) {
+  const amt = f.elements.gmode.value === 'amt', v = f.elements.gval;
+  v.max = amt ? '' : '100'; v.step = amt ? '0.01' : '0.5'; v.placeholder = amt ? '500' : '17';
+  document.getElementById('gvalUnit').textContent = amt ? 'a month' : '% of income';
+}
+document.getElementById('goalDialog').addEventListener('change', e => { if (e.target.name === 'gmode') syncGoalMode(e.target.form); });
 document.getElementById('goalDialog').addEventListener('click', e => { if (e.target === e.currentTarget) closeGoalDialog(); });   // tap the dimmed backdrop to dismiss
 const renderSoon = () => setTimeout(softRender, 220); // lets a click on Done/Edit land before the card re-renders
 function saveLocal() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
@@ -421,6 +437,7 @@ const IC = {
   'circle-check': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
   'file-text': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  'grip-vertical': '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
 const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
@@ -479,10 +496,11 @@ function accountSection() {
 function entryRows(kind, name, list) {
   const rows = list.map(e => {
     const card = cardOfEntry(e), title = e.merchant ? merchantLabel(e) : (e.note || 'Entry');
-    const sub = [e.date ? shortDate(e.date) : '', card ? card.name : '', e.merchant && e.note ? e.note : ''].filter(Boolean).map(esc).join(' · ');
-    return `<div class="entry"><span class="entry-t"><span>${esc(title)}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="entry-r"><span class="amt">${money(e.amt)}</span>
+    const sub = [e.date ? shortDate(e.date) : '', card ? card.name : '', e.fixed ? 'Fixed' : '', e.merchant && e.note ? e.note : ''].filter(Boolean).map(esc).join(' · ');
+    const grip = kind === 'e' ? `<button class="grip" data-grip="${e.id}" data-name="${esc(name)}" aria-label="Move ${esc(title)} to another category: drag, or press the up and down arrow keys">${ic('grip-vertical', 16)}</button>` : '';
+    return `<div class="entry" data-entry="${e.id}">${grip}<span class="entry-t"><span>${esc(title)}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="entry-r"><span class="amt">${money(e.amt)}</span>
     ${iconBtn('del', 'x', 'Delete entry', `data-kind="${kind}" data-name="${esc(name)}" data-id="${e.id}"`)}</span></div>`; }).join('');
-  return `<div class="entries">${rows}
+  return `<div class="entries" data-cat="${esc(name)}">${rows}
     <form class="addform" data-act="add" data-kind="${kind}" data-name="${esc(name)}">
       <input type="number" step="0.01" inputmode="decimal" placeholder="Amount" required aria-label="Amount">
       <input type="text" placeholder="Note" aria-label="Note"><button class="btn primary">Add</button></form></div>`;
@@ -495,7 +513,7 @@ function section(kind, names, m, label) {
   return `<div class="sec-head"><h2>${label}</h2><span class="muted num-sm">${money(total)}</span></div><div class="group">` + all.map(n => {
     const list = data[n] || [], isOpen = open.has(`${kind}:${n}`), v = sum(list);
     return `<button class="row" data-act="toggle" data-key="${kind}:${esc(n)}" aria-expanded="${isOpen}">
-      ${kind === 'i' ? avatar(n, Math.max(0, S.sources.indexOf(n))) : ''}<span class="name">${esc(n)}${kind === 'e' && fixed.has(n) ? '<span class="badge">Fixed</span>' : ''}</span>
+      ${kind === 'i' ? avatar(n, Math.max(0, S.sources.indexOf(n))) : ''}<span class="name">${esc(n)}${kind === 'e' && (fixed.has(n) || list.some(e => e.fixed)) ? '<span class="badge">Fixed</span>' : ''}</span>
       <span class="amt ${v ? '' : 'zero'}">${money(v)}</span><span class="chev ${isOpen ? 'open' : ''}">${ic('chevron-down', 14)}</span></button>${isOpen ? entryRows(kind, n, list) : ''}`;
   }).join('') + '</div>';
 }
@@ -532,12 +550,14 @@ function goalCard(g) {
   const deps = g.deps.map(d => `<div class="dep"><span class="dep-main"><b>${esc(d.account || 'No account')}</b>${d.date ? `<small>${shortDate(d.date)}</small>` : ''}</span>
     <span class="amt">${money(d.amt)}</span>${ed ? iconBtn('dep-del', 'x', 'Delete deposit', `data-goal="${g.id}" data-id="${d.id}"`) : ''}</div>`).join('');
   const title = ed ? `<input type="text" value="${esc(g.name)}" data-act="goal-name" data-id="${g.id}" aria-label="Goal name">`
-    : `<div class="goal-id"><div class="goal-name">${esc(g.name)}</div><div class="goal-sub">${g.pct}% of income</div></div>`;
+    : `<div class="goal-id"><div class="goal-name">${esc(g.name)}</div><div class="goal-sub">${g.mode === 'amt' ? `Fixed ${money(Number(g.fixedAmt) || 0)} a month` : `${g.pct}% of income`}</div></div>`;
   return `<article class="goal ${g.done ? 'done' : ''}" data-hue="${hueOf(g)}">
     <div class="goal-head">${title}<b class="goal-amt">${money(g.amount)}</b>
       ${iconBtn('goal-edit', ed ? 'check' : 'pencil', ed ? 'Done editing' : 'Edit goal', `data-id="${g.id}"`)}${iconBtn('goal-del', 'x', 'Remove goal', `data-id="${g.id}"`)}</div>
-    ${ed ? `<label class="target"><span>Monthly target</span>
-      <input type="number" min="0" max="100" step="0.5" value="${g.pct}" data-act="goal-val" data-id="${g.id}" aria-label="Percent of income"><em>% of income</em></label>` : ''}
+    ${ed ? `<div class="seg goal-mode" role="group" aria-label="Target type"><button data-act="goal-mode" data-id="${g.id}" data-v="pct" aria-pressed="${g.mode !== 'amt'}">% of income</button><button data-act="goal-mode" data-id="${g.id}" data-v="amt" aria-pressed="${g.mode === 'amt'}">Fixed amount</button></div>
+      <label class="target"><span>Monthly target</span>${g.mode === 'amt'
+        ? `<input type="number" min="0" step="0.01" value="${Number(g.fixedAmt) || ''}" data-act="goal-val" data-id="${g.id}" aria-label="Fixed amount per month"><em>a month</em>`
+        : `<input type="number" min="0" max="100" step="0.5" value="${g.pct}" data-act="goal-val" data-id="${g.id}" aria-label="Percent of income"><em>% of income</em>`}</label>` : ''}
     <div class="prog"><div class="track"><i style="width:${pct}%"></i></div>
       <div class="prog-l"><span><b>${money(g.moved)}</b> of ${money(g.amount)}</span>
         <span class="${g.done ? 'ok' : ''}">${g.done ? (over ? `Done, ${money(over)} over` : 'Done') : `${money(g.remaining)} left`}</span></div></div>
@@ -582,10 +602,11 @@ function viewHistory() {
   <p class="note">Tap a month to open it. Bring in old sheet data under Settings, Import.</p>`;
 }
 function viewSettings() {
-  const cats = S.categories.map((c, i) => `<div class="line edit"><input type="text" value="${esc(c.name)}" data-act="cat-name" data-i="${i}" aria-label="Category name">
-    <label class="moved"><input type="checkbox" data-act="cat-fixed" data-i="${i}" ${c.fixed ? 'checked' : ''}><span>Fixed</span></label>
-    ${c.fixed ? `<input type="number" class="narrow" placeholder="Auto" value="${c.auto || ''}" data-act="cat-auto" data-i="${i}" aria-label="Amount added every month">` : ''}
-    ${iconBtn('cat-del', 'x', 'Remove category', `data-i="${i}"`)}</div>`).join('');
+  const cats = S.categories.map((c, i) => `<div class="catblock"><div class="line edit"><input type="text" value="${esc(c.name)}" data-act="cat-name" data-i="${i}" aria-label="Category name">
+    ${iconBtn('cat-del', 'x', 'Remove category', `data-i="${i}"`)}</div>
+    ${(c.fixedItems || []).map((f, j) => `<div class="line edit fx"><input type="text" value="${esc(f.name)}" data-act="fx-name" data-i="${i}" data-j="${j}" maxlength="60" aria-label="Fixed expense name"><input type="number" min="0" step="0.01" inputmode="decimal" class="narrow" value="${Number(f.amt) || ''}" data-act="fx-amt" data-i="${i}" data-j="${j}" aria-label="Fixed expense amount">
+      ${iconBtn('fx-del', 'x', 'Remove fixed expense', `data-i="${i}" data-j="${j}"`)}</div>`).join('')}
+    <form class="addfx" data-act="fx-add" data-i="${i}"><input type="text" placeholder="Fixed expense" maxlength="60" required aria-label="New fixed expense name"><input type="number" min="0" step="0.01" inputmode="decimal" class="narrow" placeholder="Amount" required aria-label="New fixed expense amount"><button class="btn sm">${ic('plus', 14)}Add</button></form></div>`).join('');
   const srcs = S.sources.map((s, i) => `<div class="line edit">${avatar(s, i)}<input type="text" value="${esc(s)}" data-act="src-name" data-i="${i}" aria-label="Name">
     ${iconBtn('src-del', 'x', 'Remove source', `data-i="${i}"`)}</div>`).join('');
   const accs = S.accounts.map((a, i) => `<div class="line edit"><input type="text" value="${esc(a)}" data-act="acc-name" data-i="${i}" aria-label="Account name">
@@ -615,7 +636,7 @@ function viewSettings() {
   <p class="note">These show up as choices on each savings goal.</p>
   <h2>Expense categories</h2><div class="group">${cats}</div>
   <form class="inline" data-act="cat-add"><input type="text" placeholder="Add a category" required><button class="btn">${ic('plus')}Add</button></form>
-  <p class="note">Fixed categories, like rent, are left out of "Spent, no fixed". Give one an amount to add it to every new month.</p>
+  <p class="note">Add fixed expenses, like rent or internet, under the category they belong to. They are added to every new month, and left out of "Spent, no fixed". Changing them affects new months only.</p>
   <h2>Backup and import</h2><div class="group pad">
     <div class="btnrow"><button class="btn" data-act="export">Download backup</button>
     <label class="btn">Restore backup<input type="file" accept=".json" data-act="restore" hidden></label></div>
@@ -726,7 +747,7 @@ function importPanel() {
     <p class="note">Each line is <code>month,type,category,amount</code>, like <code>2024-11,expense,Grocery,420.50</code>. Lines with only <code>category,amount</code> go into the month picked above, and are counted as income when the name is one of your people.</p>${review}`;
 }
 function findGoal(id) { return ensureMonth(cur).plan.find(g => g.id === id); }
-function syncTemplate(g) { const t = S.goals.find(x => x.id === g.id); if (t) { t.name = g.name; t.pct = g.pct; t.account = g.account || ''; if (Number.isInteger(g.hue)) t.hue = g.hue; } } // the template is what new months start from
+function syncTemplate(g) { const t = S.goals.find(x => x.id === g.id); if (t) { t.name = g.name; t.pct = g.pct; t.mode = g.mode === 'amt' ? 'amt' : 'pct'; t.fixedAmt = Number(g.fixedAmt) || 0; t.account = g.account || ''; if (Number.isInteger(g.hue)) t.hue = g.hue; } } // the template is what new months start from
 
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act],[data-tab]'); if (!t) return;
@@ -743,6 +764,7 @@ document.addEventListener('click', e => {
       editing.delete(id); addingDep.delete(id); m.plan = m.plan.filter(g => g.id !== id); if (m.deposits) delete m.deposits[id]; S.goals = S.goals.filter(g => g.id !== id); save(); break; }
     case 'goal-modal-open': openGoalDialog(); return;
     case 'goal-modal-close': closeGoalDialog(); return;
+    case 'goal-mode': { const g = findGoal(t.dataset.id); if (g) { g.mode = t.dataset.v === 'amt' ? 'amt' : 'pct'; syncTemplate(g); save(); } break; }
     case 'goal-edit': editing.has(t.dataset.id) ? editing.delete(t.dataset.id) : editing.add(t.dataset.id); break;
     case 'dep-open': addingDep.add(t.dataset.id); focusAfterRender = `form.depform[data-id="${t.dataset.id}"] input`; break;
     case 'dep-cancel': addingDep.delete(t.dataset.id); break;
@@ -755,6 +777,7 @@ document.addEventListener('click', e => {
       if (used && !confirm(`${used} purchase${used === 1 ? ' is' : 's are'} tagged with ${c.name}. They stay, but lose this card tag. Remove it?`)) return;
       S.cards.splice(+t.dataset.i, 1); save(); break; }
     case 'acc-del': S.accounts.splice(+t.dataset.i, 1); save(); break;
+    case 'fx-del': S.categories[+t.dataset.i].fixedItems.splice(+t.dataset.j, 1); save(); break;
     case 'cat-del': S.categories.splice(+t.dataset.i, 1); save(); break;
     case 'src-del': S.sources.splice(+t.dataset.i, 1); save(); break;
     case 'signout': signOut(); return;
@@ -831,10 +854,13 @@ document.addEventListener('submit', e => {
       const acct = f.querySelector('select').value, today = new Date(), inMonth = keyOf(today) === cur;
       mo.deposits = mo.deposits || {}; (mo.deposits[g.id] = mo.deposits[g.id] || []).push({ id: uid(), amt, account: acct, date: inMonth ? `${keyOf(today)}-${pad(today.getDate())}` : '' });
       g.account = acct; syncTemplate(g); addingDep.delete(g.id); break; }
-    case 'goal-add': { const g = { id: uid(), name: v1.trim(), pct: Math.max(0, parseFloat(v2) || 0), account: '', hue: nextHue() }; S.goals.push(g); ensureMonth(cur).plan.push({ ...g }); closeGoalDialog(); break; }
+    case 'goal-add': { const fx = f.elements, amt = fx.gmode.value === 'amt', val = Math.max(0, parseFloat(fx.gval.value) || 0);
+      if (!fx.gname.value.trim() || !(val > 0)) return;
+      const g = { id: uid(), name: fx.gname.value.trim(), mode: amt ? 'amt' : 'pct', pct: amt ? 0 : Math.min(100, val), fixedAmt: amt ? val : 0, account: '', hue: nextHue() }; S.goals.push(g); ensureMonth(cur).plan.push({ ...g }); closeGoalDialog(); break; }
     case 'card-add': { const n = v1.trim().slice(0, 40); if (n && !S.cards.some(c => c.name.toLowerCase() === n.toLowerCase())) S.cards.push({ id: uid(), name: n }); break; }
     case 'acc-add': { const n = v1.trim(); if (n && !S.accounts.includes(n)) S.accounts.push(n); break; }
-    case 'cat-add': S.categories.push({ name: v1.trim() }); break;
+    case 'cat-add': S.categories.push({ name: v1.trim(), fixedItems: [] }); break;
+    case 'fx-add': { const c = S.categories[+f.dataset.i], amt = Math.max(0, parseFloat(v2) || 0); if (!c || !v1.trim() || !(amt > 0)) return; (c.fixedItems = c.fixedItems || []).push({ id: uid(), name: v1.trim(), amt }); break; }
     case 'src-add': S.sources.push(v1.trim()); break;
   }
   save(); render();
@@ -844,7 +870,7 @@ document.addEventListener('change', e => {
   const i = +t.dataset.i;
   switch (a) {
     case 'goal-name': { const g = findGoal(t.dataset.id); g.name = t.value; syncTemplate(g); save(); renderSoon(); return; }
-    case 'goal-val': { const g = findGoal(t.dataset.id); g.pct = Math.max(0, parseFloat(t.value) || 0); syncTemplate(g); save(); renderSoon(); return; }
+    case 'goal-val': { const g = findGoal(t.dataset.id), v = Math.max(0, parseFloat(t.value) || 0); if (g.mode === 'amt') g.fixedAmt = v; else g.pct = Math.min(100, v); syncTemplate(g); save(); renderSoon(); return; }
     case 'card-name': { const c = S.cards[i], nv = t.value.trim().slice(0, 40); if (c && nv && nv !== c.name && !S.cards.some(x => x !== c && x.name.toLowerCase() === nv.toLowerCase())) c.name = nv; break; }
     case 'acc-name': { const old = S.accounts[i], nv = t.value.trim();
       if (nv && nv !== old && !S.accounts.includes(nv)) { S.accounts[i] = nv;
@@ -852,8 +878,8 @@ document.addEventListener('change', e => {
         Object.values(S.months).forEach(mo => { (mo.plan || []).forEach(g => { if (g.account === old) g.account = nv; });
           Object.values(mo.deposits || {}).forEach(l => l.forEach(d => { if (d.account === old) d.account = nv; })); }); } break; }
     case 'cat-name': S.categories[i].name = t.value.trim() || S.categories[i].name; break;
-    case 'cat-fixed': S.categories[i].fixed = t.checked; break;
-    case 'cat-auto': S.categories[i].auto = parseFloat(t.value) || 0; break;
+    case 'fx-name': { const f = S.categories[i].fixedItems[+t.dataset.j]; if (f) f.name = t.value.trim() || f.name; break; }
+    case 'fx-amt': { const f = S.categories[i].fixedItems[+t.dataset.j]; if (f) f.amt = Math.max(0, parseFloat(t.value) || 0); break; }
     case 'src-name': S.sources[i] = t.value.trim() || S.sources[i]; break;
     case 'currency': S.settings.currency = t.value || '$'; break;
     case 'notify': S.settings.notify = t.checked; break;
@@ -865,12 +891,57 @@ document.addEventListener('change', e => {
     case 'midday': S.settings.midDay = Math.min(28, Math.max(1, parseInt(t.value) || 15)); break;
     case 'restore': {
       const file = t.files[0]; if (!file) return;
-      file.text().then(txt => { try { const d = JSON.parse(txt); if (!d.months) throw 0; S = Object.assign(defaultState(), d); S.settings = Object.assign(defaultState().settings, d.settings); save(); applyTheme(); render(); alert('Backup restored.'); } catch (_) { alert('That file is not a valid backup.'); } });
+      file.text().then(txt => { try { const d = JSON.parse(txt); if (!d.months) throw 0; S = Object.assign(defaultState(), d); S.settings = Object.assign(defaultState().settings, d.settings); normCats(S.categories); save(); applyTheme(); render(); alert('Backup restored.'); } catch (_) { alert('That file is not a valid backup.'); } });
       return;
     }
     default: return;
   }
   save(); render();
+});
+
+/* ---------- move an expense to another category: drag its grip (works with touch and mouse), or use the arrow keys on the grip ---------- */
+function moveEntry(id, from, to) {
+  const m = S.months[cur]; if (!m || !to || to === from) return false;
+  const src = m.expenses[from] || [], i = src.findIndex(e => e.id === id); if (i < 0) return false;
+  const [e] = src.splice(i, 1); (m.expenses[to] = m.expenses[to] || []).push(e);
+  open.add('e:' + to); save(); return true;
+}
+let drag = null;
+const dropTarget = (x, y) => { const el = document.elementFromPoint(x, y), h = el && el.closest('.row[data-key^="e:"], .entries[data-cat]'); return h ? (h.dataset.cat || h.dataset.key.slice(2)) : null; };
+function dragEnd(commit) {
+  if (!drag) return; const d = drag; drag = null;
+  cancelAnimationFrame(d.raf); if (d.ghost) d.ghost.remove();
+  document.body.classList.remove('dragging'); document.querySelectorAll('.drop,.dragging-row').forEach(el => el.classList.remove('drop', 'dragging-row'));
+  if (d.active && commit && d.target && moveEntry(d.id, d.from, d.target)) { focusAfterRender = `[data-grip="${d.id}"]`; render(); }
+}
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest && e.target.closest('.grip'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault(); try { g.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  drag = { id: g.dataset.grip, from: g.dataset.name, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, target: null, row: g.closest('.entry'), pid: e.pointerId };
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (!drag.active) {
+    if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 5) return;
+    drag.active = true; const r = drag.row.getBoundingClientRect();
+    drag.ghost = drag.row.cloneNode(true); drag.ghost.classList.add('ghost'); drag.ghost.style.width = r.width + 'px'; drag.ghost.style.left = r.left + 'px'; drag.off = drag.y0 - r.top;
+    document.body.appendChild(drag.ghost); drag.row.classList.add('dragging-row'); document.body.classList.add('dragging');
+    const tick = () => { if (!drag) return; const y = drag.y, bar = document.getElementById('tabs'), floor = bar ? bar.getBoundingClientRect().top : innerHeight; if (y < 80) scrollBy(0, -14); else if (y > floor - 70) scrollBy(0, 14); drag.raf = requestAnimationFrame(tick); }; drag.raf = requestAnimationFrame(tick);
+  }
+  e.preventDefault(); drag.ghost.style.top = (drag.y - drag.off) + 'px';
+  const t = dropTarget(drag.x, drag.y); drag.target = t && t !== drag.from ? t : null;
+  document.querySelectorAll('.drop').forEach(el => el.classList.remove('drop'));
+  if (drag.target) document.querySelectorAll('.row[data-key^="e:"]').forEach(el => { if (el.dataset.key === 'e:' + drag.target) el.classList.add('drop'); });
+});
+document.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.pid) dragEnd(true); });
+document.addEventListener('pointercancel', () => dragEnd(false));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && drag) { dragEnd(false); return; }
+  const g = e.target.classList && e.target.classList.contains('grip') ? e.target : null; if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault(); const names = [...new Set([...S.categories.map(c => c.name), ...Object.keys((S.months[cur] || { expenses: {} }).expenses)])];
+  const to = names[names.indexOf(g.dataset.name) + (e.key === 'ArrowDown' ? 1 : -1)];
+  if (to && moveEntry(g.dataset.grip, g.dataset.name, to)) { focusAfterRender = `[data-grip="${g.dataset.grip}"]`; render(); }
 });
 
 /* ---------- boot ---------- */
