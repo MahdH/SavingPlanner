@@ -46,6 +46,7 @@ const SCHEMA = {
   required: ['document', 'transactions'],
 };
 
+const THINK_OK = {};   // per model: the first thinking setting it accepted (kept while this server instance stays warm)
 const send = (res, status, body) => { res.statusCode = status; res.setHeader('Content-Type', 'application/json'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(body)); };
 const fail = (res, status, code, message, extra) => send(res, status, Object.assign({ ok: false, code, message }, extra || {}));
 const env = k => String(process.env[k] || '').trim();
@@ -146,7 +147,7 @@ async function handler(req, res) {
     if (!info || info.allowed !== true) return fail(res, 429, 'daily_cap', `Daily AI limit reached (${limit} files). It resets tomorrow.`, { limit });
   } catch (e) { return fail(res, 502, 'cap_failed', "Couldn't check the daily AI limit. Try again in a moment."); }
 
-  const t0 = Date.now(), budget = Number(env('GEMINI_BUDGET_MS')) || 55000, backoffBase = Number(env('GEMINI_BACKOFF_MS')) || 1000, attemptMs = Number(env('GEMINI_TIMEOUT_MS')) || 40000;
+  const t0 = Date.now(), budget = Number(env('GEMINI_BUDGET_MS')) || 55000, backoffBase = Number(env('GEMINI_BACKOFF_MS')) || 1000, attemptMs = Number(env('GEMINI_TIMEOUT_MS')) || 25000;      // short enough that the backup model still gets a fair turn
   const models = [env('GEMINI_MODEL') || 'gemini-flash-latest'];
   const spare = env('GEMINI_FALLBACK_MODEL') || 'gemini-flash-lite-latest';      // used when the main model is overloaded, slow or out of free quota
   if (spare && spare !== models[0]) models.push(spare);
@@ -157,7 +158,7 @@ async function handler(req, res) {
       { text: `Today's date is ${today}. Categories: ${JSON.stringify(categories)}. Extract the transactions as JSON.` }] }],
   };
   // Reading a list of purchases needs little reasoning, and long "thinking" is what made requests slow: ask for as little as the model allows.
-  const THINK = [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }, null];   // newer models, 2.5 models, then no setting at all
+  const THINK = [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, null];   // newest models, models that refuse 'minimal', 2.5-style models, then no setting at all
   const bodyFor = (ti, withSchema) => {
     const b = Object.assign({}, base, { generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 16384 } });
     if (THINK[ti]) b.generationConfig.thinkingConfig = THINK[ti];
@@ -167,8 +168,8 @@ async function handler(req, res) {
   const sleep = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
   const note = o => console.error('[extract]', JSON.stringify(o));      // status and Google's error text only: never the file, the key or the answer
 
-  let mi = 0, ti = 0, useSchema = true, strikes = 0, parseFails = 0, backoff = backoffBase, last = { status: 502, code: 'gemini_failed', message: 'The AI could not read this file.' }, result = null;
-  for (let n = 0; n < 8 && !result; n++) {
+  let mi = 0, ti = THINK_OK[models[0]] || 0, useSchema = true, strikes = 0, parseFails = 0, backoff = backoffBase, last = { status: 502, code: 'gemini_failed', message: 'The AI could not read this file.' }, result = null;
+  for (let n = 0; n < 14 && !result; n++) {
     const remaining = budget - (Date.now() - t0);
     if (remaining < 3000) break;
     const started = Date.now(); let r;
@@ -178,24 +179,27 @@ async function handler(req, res) {
       note({ model: models[mi], error: timedOut ? 'timeout' : String(e && e.message || e).slice(0, 120), ms: Date.now() - started });
       last = timedOut ? { status: 504, code: 'timeout', message: 'Reading the file took too long. Try a smaller file or fewer pages.' }
                       : { status: 502, code: 'gemini_unreachable', message: "Can't reach Google's AI service right now. Try again in a moment." };
-      if (mi < models.length - 1) { mi++; strikes = 0; continue; }       // try the other model instead of waiting
+      if (mi < models.length - 1) { mi++; ti = THINK_OK[models[mi]] || 0; strikes = 0; continue; }       // try the other model instead of waiting
       if (timedOut) break;
       await sleep(Math.min(backoff, remaining - 4000)); backoff *= 2; continue;
     }
     const apiMsg = String(r.json && r.json.error && r.json.error.message || '').replace(/\s+/g, ' ').slice(0, 240);
     note({ model: models[mi], status: r.status, ms: Date.now() - started, think: THINK[ti] ? Object.keys(THINK[ti])[0] : 'none', schema: useSchema, message: apiMsg || undefined });
-    if (r.status === 400 && /think/i.test(apiMsg) && ti < THINK.length - 1) { ti++; continue; }                                       // this model does not take that thinking setting
-    if (r.status === 400 && useSchema && /schema|enum|nullable|unknown name|invalid value/i.test(apiMsg)) { useSchema = false; continue; }   // it rejected the schema format
-    if (r.status === 429) { last = { status: 429, code: 'gemini_quota', message: "Google's free AI limit was reached. Try again in a few minutes or tomorrow." }; if (mi < models.length - 1) { mi++; continue; } break; }   // limits are per model: try the other
+    if (r.status === 400) {   // Google's wording is often vague ("invalid argument"), so step through what we can change: the schema format, then the thinking setting
+      if (useSchema && /schema|enum|nullable|unknown name/i.test(apiMsg) && !/think/i.test(apiMsg)) { useSchema = false; continue; }
+      if (ti < THINK.length - 1) { ti++; continue; }
+      if (useSchema) { useSchema = false; ti = 0; continue; }
+    }
+    if (r.status === 429) { last = { status: 429, code: 'gemini_quota', message: "Google's free AI limit was reached. Try again in a few minutes or tomorrow." }; if (mi < models.length - 1) { mi++; ti = THINK_OK[models[mi]] || 0; continue; } break; }   // limits are per model: try the other
     if (r.status === 401 || r.status === 403) return fail(res, 502, 'gemini_key', 'Google rejected the API key. Check GEMINI_API_KEY in Vercel.', { detail: `${r.status}${apiMsg ? ': ' + apiMsg : ''}` });
     if (r.status === 404) {
-      if (mi > 0) { models.splice(mi, 1); mi = 0; continue; }                      // the spare model does not exist: carry on without it
+      if (mi > 0) { models.splice(mi, 1); mi = 0; ti = THINK_OK[models[0]] || 0; continue; }                      // the spare model does not exist: carry on without it
       return fail(res, 502, 'gemini_model', `The AI model "${models[0]}" is not available. Set GEMINI_MODEL in Vercel to a current model.`, { detail: apiMsg || '404' });
     }
     if (r.status >= 500) {                                                           // Google is at capacity: wait a little, then retry, then switch model
       last = { status: 502, code: 'gemini_unavailable', message: "Google's AI service is having trouble. Try again in a moment.", detail: `${r.status}${apiMsg ? ': ' + apiMsg : ''}` };
-      if (++strikes >= 2 && mi < models.length - 1) { mi++; strikes = 0; } else await sleep(Math.min(backoff * (1 + Math.random() * 0.4), remaining - 4000));
-      backoff *= 2; continue;
+      if (++strikes >= 2 && mi < models.length - 1) { mi++; ti = THINK_OK[models[mi]] || 0; strikes = 0; } else if (strikes >= 4) break; else await sleep(Math.min(backoff * (1 + Math.random() * 0.4), remaining - 4000));
+      backoff = Math.min(backoff * 2, 6000); continue;
     }
     if (r.status !== 200 || !r.json) { last = { status: 502, code: 'gemini_failed', message: 'The AI could not read this file.', detail: `${r.status}${apiMsg ? ': ' + apiMsg : ''}` }; break; }
     const cand = r.json.candidates && r.json.candidates[0];
@@ -204,7 +208,7 @@ async function handler(req, res) {
     const cutOff = !!cand && cand.finishReason === 'MAX_TOKENS';
     const parsed = parseModelJson(text, cutOff);
     if (!parsed) { last = { status: 502, code: 'bad_output', message: 'The AI returned something unreadable. Try again.' }; if (++parseFails >= 3) break; continue; }
-    result = { parsed, cutOff };
+    result = { parsed, cutOff }; THINK_OK[models[mi]] = ti;
   }
   if (!result) return fail(res, last.status, last.code, last.message, Object.assign(last.limit ? { limit: last.limit } : {}, last.detail ? { detail: last.detail } : {}));
   const clean = sanitize(result.parsed, categories, new Date().getUTCFullYear());
@@ -212,4 +216,4 @@ async function handler(req, res) {
 }
 
 module.exports = handler;
-module.exports._test = { sanitize, parseModelJson, validDate, SCHEMA, SYSTEM };
+module.exports._test = { sanitize, parseModelJson, validDate, SCHEMA, SYSTEM, resetCache: () => { for (const k of Object.keys(THINK_OK)) delete THINK_OK[k]; } };
