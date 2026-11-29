@@ -2,7 +2,7 @@
 /* AI import: read statements and receipts with Gemini (through /api/extract), review the lines, then add them
    to the month each purchase belongs to. Loaded before app.js; it only uses app.js globals when called. */
 
-const ai = { files: [], review: null, doneMsg: '', running: false };
+const ai = { files: [], review: null, doneMsg: '', running: false, cardId: '', addingCard: undefined, hint: '' };   // cardId: the card chosen before uploading ('' none yet, 'none' = no card)
 const AI_MAX_FILES = 10, AI_MAX_BYTES = 3 * 1024 * 1024;
 const aiId = () => Math.random().toString(36).slice(2, 9);
 const aiErr = (code, extra) => Object.assign(new Error(code), { code, extra });
@@ -27,16 +27,27 @@ function aiMessage(e) {
 
 /* ---------- the drop zone in Settings ---------- */
 function aiReady() { return typeof cloud !== 'undefined' && cloud.on && typeof sb !== 'undefined' && sb; }
+function aiCardName(id) { if (id === 'none') return 'No card'; const c = S.cards.find(x => x.id === id); return c ? c.name : ''; }
 function aiPanel() {
   if (!aiReady()) return `<div class="dropzone off"><b>AI import needs your shared household</b><span>Sign in to the shared database first. It keeps the AI key safe on the server.</span></div>`;
+  if (ai.cardId && ai.cardId !== 'none' && !S.cards.some(c => c.id === ai.cardId)) ai.cardId = '';   // the chosen card was removed
+  if (ai.addingCard === undefined) ai.addingCard = S.cards.length === 0;
+  const chip = (id, label) => `<button type="button" role="radio" aria-checked="${ai.cardId === id}" class="cp-chip" data-act="ai-card" data-id="${id}">${esc(label)}</button>`;
+  const pick = `<div class="cardpick" role="radiogroup" aria-label="Which card are these files from?"><div class="cp-label">Which card are these from?</div>
+      <div class="cp-chips">${S.cards.map(c => chip(c.id, c.name)).join('')}${chip('none', 'No card')}<button type="button" class="cp-chip add" data-act="ai-card-new" aria-expanded="${!!ai.addingCard}">${ic('plus', 14)}Add card</button></div>
+      ${ai.addingCard ? `<form class="inline cp-add" data-act="ai-card-add"><input type="text" maxlength="40" placeholder="Card name, like Visa Blue" required aria-label="New card name"><button class="btn primary">Add</button></form>` : ''}
+      ${ai.hint ? `<p class="warn" role="alert">${esc(ai.hint)}</p>` : ''}</div>`;
+  const zone = !ai.cardId
+    ? `<div class="dropzone locked" id="aiDrop" aria-disabled="true">${ic('upload', 24)}<b>Choose a card first</b><span>Pick which card the statement is from, then drop it here.</span><small>Tip: crop out your name, address and card number before uploading. Only the list of purchases is needed.</small></div>`
+    : `<label class="dropzone" tabindex="0" id="aiDrop"><input type="file" accept="image/*,application/pdf" multiple hidden data-act="ai-files">
+      ${ic('upload', 24)}<b>Drop statements or photos here</b><span>or tap to choose · added to <b>${esc(aiCardName(ai.cardId))}</b></span>
+      <small>PDF or images, up to 2 pages each. Tip: crop out your name, address and card number first. Only the list of purchases is needed.</small></label>`;
   const list = ai.files.map(f => `<div class="aifile ${f.status}"><span class="aif-i">${f.status === 'done' ? ic('circle-check', 18) : f.status === 'error' ? ic('circle-alert', 18) : f.status === 'reading' ? '<span class="spin"></span>' : ic('file-text', 18)}</span>
-    <span class="aif-n">${esc(f.name)}</span><span class="aif-s">${esc(f.status === 'queued' ? 'Waiting' : f.status === 'reading' ? 'Reading…' : f.msg)}</span>
+    <span class="aif-n">${esc(f.name)}</span>${aiCardName(f.cardId) ? `<span class="rv-b card">${esc(aiCardName(f.cardId))}</span>` : ''}<span class="aif-s">${esc(f.status === 'queued' ? 'Waiting' : f.status === 'reading' ? 'Reading…' : f.msg)}</span>
     ${f.status === 'error' && f.file ? `<button class="btn ghost sm" data-act="ai-retry" data-id="${f.id}">Try again</button>` : ''}
     ${f.status !== 'reading' ? iconBtn('ai-remove', 'x', 'Remove file', `data-id="${f.id}"`) : ''}</div>`).join('');
   const pending = ai.files.filter(f => f.status === 'done' && !f.imported).length;
-  return `<label class="dropzone" tabindex="0" id="aiDrop"><input type="file" accept="image/*,application/pdf" multiple hidden data-act="ai-files">
-      ${ic('upload', 24)}<b>Drop statements or photos here</b><span>or tap to choose · PDF or images, up to 2 pages each</span>
-      <small>Tip: crop out your name, address and card number first. Only the list of purchases is needed.</small></label>
+  return `${pick}${zone}
     ${list ? `<div class="group aifiles">${list}</div>` : ''}
     ${pending && !ai.running ? `<div class="btnrow"><button class="btn primary" data-act="ai-review">Review ${pending} file${pending === 1 ? '' : 's'}</button></div>` : ''}
     ${ai.doneMsg ? `<div class="notice ok-notice" role="status">${ic('circle-check', 18)}<div><b>Import finished</b><span>${esc(ai.doneMsg)}</span></div></div>` : ''}`;
@@ -94,11 +105,12 @@ async function aiExtract(prep) {
 
 function aiAdd(list) {
   if (!aiReady()) return;
-  ai.doneMsg = '';
+  if (!ai.cardId) { ai.hint = 'Choose which card these files are from first.'; render(); return; }
+  ai.hint = ''; ai.doneMsg = '';
   for (const file of list) {
     if (ai.files.filter(f => f.status !== 'done' || !f.imported).length >= AI_MAX_FILES) break;
     if (ai.files.some(f => f.name === file.name && f.size === file.size && f.status !== 'error')) continue;
-    ai.files.push({ id: aiId(), name: file.name, size: file.size, status: 'queued', msg: '', res: null, hash: '', file });
+    ai.files.push({ id: aiId(), name: file.name, size: file.size, status: 'queued', msg: '', res: null, hash: '', file, cardId: ai.cardId });
   }
   aiRender(); aiRun();
 }
@@ -136,8 +148,8 @@ const aiKey = r => `${r.date}|${aiSigned(r).toFixed(2)}|${normMerchant(r.merchan
 function aiBuildReview() {
   const counts = aiExistingCounts(), rv = { files: [], rows: [], busy: false }, today = todayISO();
   for (const f of ai.files.filter(x => x.status === 'done' && !x.imported)) {
-    const doc = f.res.document, match = doc.last4 ? S.cards.find(c => c.last4 === doc.last4) : null;
-    rv.files.push({ fid: f.id, name: f.name, doc, cardId: match ? match.id : '', newName: [doc.issuer, doc.last4 ? '••' + doc.last4 : ''].filter(Boolean).join(' ') });
+    const doc = f.res.document;
+    rv.files.push({ fid: f.id, name: f.name, doc, cardId: f.cardId });
     for (const t of f.res.transactions) {
       const importable = t.type === 'expense' || t.type === 'refund' || t.type === 'fee';
       const row = { id: aiId(), fid: f.id, date: t.date || doc.periodEnd || today, dateGuess: !t.date, merchant: t.merchant, description: t.description, amount: t.amount,
@@ -154,7 +166,7 @@ function aiOpenReview() {
   const d = document.getElementById('aiReview'); if (d && !d.open) d.showModal();
 }
 function aiCloseReview() { const d = document.getElementById('aiReview'); if (d && d.open) d.close(); ai.review = null; }
-const aiFileReady = f => f.cardId === 'none' || (f.cardId === '__new' && f.newName.trim()) || (f.cardId && S.cards.some(c => c.id === f.cardId));
+const aiFileReady = f => f.cardId === 'none' || (f.cardId && S.cards.some(c => c.id === f.cardId));
 
 function aiRenderReview() {
   const rv = ai.review, body = document.getElementById('aiReviewBody'), foot = document.getElementById('aiReviewFoot'); if (!rv || !body) return;
@@ -164,13 +176,12 @@ function aiRenderReview() {
     const rows = rv.rows.filter(r => r.fid === f.fid && r.type === 'expense'), found = r2(rows.reduce((a, r) => a + r.amount, 0)), tot = f.doc.statementTotal;
     const check = tot ? `<div class="rv-check ${Math.abs(tot - found) > 0.01 ? 'diff' : ''}">Statement total ${money(tot)} · purchases read ${money(found)}${Math.abs(tot - found) > 0.01 ? `. Difference ${money(r2(tot - found))}: check for missing or extra lines.` : '. Matches.'}</div>` : '';
     return `<section class="rv-file"><div class="rv-fh"><span class="rv-fn">${ic('file-text', 16)}${esc(f.name)}</span>
-      <select data-act="rv-card" data-fid="${f.fid}" class="${aiFileReady(f) ? '' : 'need'}" aria-label="Card for ${esc(f.name)}"><option value="">Which card?</option>${S.cards.map(c => `<option value="${c.id}" ${f.cardId === c.id ? 'selected' : ''}>${esc(c.name)}${c.last4 ? ' ••' + c.last4 : ''}</option>`).join('')}<option value="none" ${f.cardId === 'none' ? 'selected' : ''}>No card</option><option value="__new" ${f.cardId === '__new' ? 'selected' : ''}>+ New card…</option></select></div>
-      ${f.cardId === '__new' ? `<input type="text" class="rv-newcard" data-act="rv-newcard" data-fid="${f.fid}" value="${esc(f.newName)}" placeholder="Card name, like Visa Blue" maxlength="40" aria-label="New card name">` : ''}
-      ${f.doc.last4 ? `<div class="rv-check">Detected card ending ${esc(f.doc.last4)}${f.doc.issuer ? ' · ' + esc(f.doc.issuer) : ''}</div>` : ''}${check}</section>`;
+      <select data-act="rv-card" data-fid="${f.fid}" class="${aiFileReady(f) ? '' : 'need'}" aria-label="Card for ${esc(f.name)}">${aiFileReady(f) ? '' : '<option value="">Choose card…</option>'}${S.cards.map(c => `<option value="${c.id}" ${f.cardId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="none" ${f.cardId === 'none' ? 'selected' : ''}>No card</option></select></div>
+      ${check}</section>`;
   }).join('');
   const importable = rv.rows.filter(r => r.importable), months = {};
   importable.forEach(r => { (months[r.date.slice(0, 7)] = months[r.date.slice(0, 7)] || []).push(r); });
-  const cardName = fid => { const f = rv.files.find(x => x.fid === fid); const c = f && S.cards.find(x => x.id === f.cardId); return c ? c.name : f && f.cardId === '__new' ? f.newName : ''; };
+  const cardName = fid => { const f = rv.files.find(x => x.fid === fid); const c = f && S.cards.find(x => x.id === f.cardId); return c ? c.name : ''; };
   const monthHtml = Object.keys(months).sort().map(k => {
     const rows = months[k].sort((a, b) => a.date.localeCompare(b.date)), inc = rows.filter(r => r.include), sum = r2(inc.reduce((a, r) => a + aiSigned(r), 0)), pick = rows.filter(r => !r.dupe);
     return `<section class="rv-month"><label class="rv-mh"><input type="checkbox" data-act="rv-month" data-key="${k}" data-some="${pick.some(r => r.include) && !pick.every(r => r.include) ? 1 : 0}" ${pick.length && pick.every(r => r.include) ? 'checked' : ''} aria-label="Select all in ${monthName(k)}"><b>${monthName(k)}</b><span>${inc.length} of ${rows.length} lines · ${money(sum)}</span></label>
@@ -199,16 +210,7 @@ function aiRenderFoot() {
 function aiApply() {
   const rv = ai.review; if (!rv || rv.busy) return; rv.busy = true;
   const cardFor = {};
-  for (const f of rv.files) {
-    if (f.cardId === '__new') {
-      const nm = f.newName.trim().slice(0, 40); let c = S.cards.find(x => x.name.toLowerCase() === nm.toLowerCase());
-      if (!c) { c = { id: uid(), name: nm }; S.cards.push(c); }
-      if (f.doc.last4 && !c.last4) c.last4 = f.doc.last4; cardFor[f.fid] = c.id;
-    } else {
-      cardFor[f.fid] = f.cardId === 'none' ? '' : f.cardId;
-      const c = S.cards.find(x => x.id === f.cardId); if (c && f.doc.last4 && !c.last4) c.last4 = f.doc.last4;   // remember it for next time
-    }
-  }
+  for (const f of rv.files) cardFor[f.fid] = f.cardId === 'none' ? '' : f.cardId;
   const nowKey = keyOf(new Date()), perMonth = {};
   for (const r of rv.rows) {
     if (!r.importable || !r.include) continue;
@@ -228,20 +230,30 @@ function aiApply() {
 
 /* ---------- events ---------- */
 const aiHasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
-document.addEventListener('dragover', e => { if (!aiHasFiles(e)) return; e.preventDefault(); const z = e.target.closest && e.target.closest('.dropzone:not(.off)'); if (z) z.classList.add('over'); });
+document.addEventListener('dragover', e => { if (!aiHasFiles(e)) return; e.preventDefault(); const z = e.target.closest && e.target.closest('.dropzone:not(.off):not(.locked)'); if (z) z.classList.add('over'); });
 document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('.dropzone'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
 document.addEventListener('drop', e => {
   if (!aiHasFiles(e)) return; e.preventDefault();
-  const z = e.target.closest && e.target.closest('.dropzone:not(.off)'); if (z) { z.classList.remove('over'); aiAdd([...e.dataTransfer.files]); }
+  const z = e.target.closest && e.target.closest('.dropzone:not(.off)'); if (z) { z.classList.remove('over'); aiAdd([...e.dataTransfer.files]); }   // aiAdd asks for a card first when none is chosen
 });
 document.addEventListener('keydown', e => {
   const z = e.target.closest && e.target.closest('#aiDrop');
   if (z && z === e.target && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); z.querySelector('input').click(); }
 });
+document.addEventListener('submit', e => {
+  const f = e.target.closest && e.target.closest('form[data-act="ai-card-add"]'); if (!f) return;
+  e.preventDefault();
+  const name = f.querySelector('input').value.replace(/\s+/g, ' ').trim().slice(0, 40); if (!name) return;
+  let c = S.cards.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (!c) { c = { id: uid(), name }; S.cards.push(c); save(); }
+  ai.cardId = c.id; ai.addingCard = false; ai.hint = ''; render();
+});
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act, f = ai.files.find(x => x.id === t.dataset.id);
   if (a === 'ai-retry' && f) { f.status = 'queued'; f.msg = ''; aiRender(); aiRun(); }
+  else if (a === 'ai-card') { ai.cardId = t.dataset.id; ai.hint = ''; ai.addingCard = false; render(); }
+  else if (a === 'ai-card-new') { ai.addingCard = !ai.addingCard; if (ai.addingCard) focusAfterRender = '.cp-add input'; render(); }
   else if (a === 'ai-remove') { ai.files = ai.files.filter(x => x.id !== t.dataset.id); aiRender(); }
   else if (a === 'ai-review') aiOpenReview();
   else if (a === 'rv-close') aiCloseReview();
@@ -259,7 +271,6 @@ document.addEventListener('change', e => {
   else if (a === 'rv-cat' && row) { row.category = t.value; }
   else if (a === 'rv-date' && row) { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { row.date = t.value; row.dateGuess = false; } aiRenderReview(); }
   else if (a === 'rv-card' && file) { file.cardId = t.value; aiRenderReview(); }
-  else if (a === 'rv-newcard' && file) { file.newName = t.value.trim(); aiRenderFoot(); }
 });
 document.getElementById('aiReview').addEventListener('click', e => { if (e.target === e.currentTarget) aiCloseReview(); });   // tap the dimmed backdrop
 document.getElementById('aiReview').addEventListener('cancel', () => { ai.review = null; });                                      // Esc

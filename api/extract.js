@@ -27,7 +27,7 @@ Rules:
 - date: the date of the purchase (the transaction date, not the posting date, when both are shown) as YYYY-MM-DD. When a line shows no year, use the statement period, and handle a December to January change. If the date cannot be read use null.
 - category: choose exactly one from the provided list, or "Other" if nothing fits.
 - confidence: "low" when the text is blurry or you are unsure of the amount, date or merchant; otherwise "high" or "medium".
-- document.issuer and document.last4: only if a card name or the last 4 digits of the card number are clearly printed. Never output more than the last 4 digits.
+- Never read out or return card numbers, account numbers, names or addresses.
 - document.statementTotal: the total of new purchases or charges for the period if the statement shows it, otherwise null.
 For a photo of a receipt return one expense with the receipt date and the total paid.`;
 
@@ -35,7 +35,7 @@ const SCHEMA = {
   type: 'OBJECT',
   properties: {
     document: { type: 'OBJECT', properties: {
-      kind: { type: 'STRING', enum: KINDS }, issuer: { type: 'STRING', nullable: true }, last4: { type: 'STRING', nullable: true },
+      kind: { type: 'STRING', enum: KINDS },
       periodStart: { type: 'STRING', nullable: true }, periodEnd: { type: 'STRING', nullable: true }, statementTotal: { type: 'NUMBER', nullable: true } }, required: ['kind'] },
     transactions: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
       date: { type: 'STRING', nullable: true }, merchant: { type: 'STRING' }, description: { type: 'STRING' }, amount: { type: 'NUMBER' },
@@ -67,12 +67,9 @@ function validDate(s, todayYear) {
 // Turn whatever the model returned into data the app can trust.
 function sanitize(raw, categories, todayYear) {
   const doc = raw && typeof raw.document === 'object' && raw.document ? raw.document : {};
-  const last4 = String(doc.last4 == null ? '' : doc.last4).replace(/\D/g, '').slice(-4);
   const total = Number(doc.statementTotal);
   const document = {
     kind: KINDS.includes(doc.kind) ? doc.kind : 'other',
-    issuer: cleanText(doc.issuer, 30) || null,
-    last4: last4.length === 4 ? last4 : null,
     periodStart: validDate(doc.periodStart, todayYear), periodEnd: validDate(doc.periodEnd, todayYear),
     statementTotal: Number.isFinite(total) && total > 0 && total < 1e8 ? round2(total) : null,
   };

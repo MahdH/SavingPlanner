@@ -52,11 +52,11 @@ Read statements and receipts (PDF or photo) with Google Gemini. A small server f
 
 4. **Try it**: Settings, Import with AI, drop a statement. You review every line before anything is added.
 
-How it works: each purchase goes into the month of its own date, so a statement that spans two months fills both. Lines you already imported are marked "Already added". Payments, transfers and income are skipped. Pick which card a statement belongs to; **Settings, Cards** lists your cards.
+How it works: each purchase goes into the month of its own date, so a statement that spans two months fills both. Lines you already imported are marked "Already added". Payments, transfers and income are skipped. Choose the card before you upload (a statement doesn't say which of your cards it is): tap one of your cards above the drop zone, or **Add card** to create one. Each file keeps the card that was chosen when you dropped it. The cards are also listed in **Settings, Cards**.
 
 **Tags** (menu) totals the purchases per merchant and per card over time. Tap the pencil to rename a tag; renaming a merchant to a name that exists merges the two.
 
-Privacy: on Gemini's free tier Google may use uploads to improve its products. Crop out your name, address and card number before uploading, or turn on billing in Google AI Studio to opt out. Files go straight to Google and are not stored by this app.
+Privacy: on Gemini's free tier Google may use uploads to improve its products. Crop out your name, address and card number before uploading, or turn on billing in Google AI Studio to opt out. The AI is told not to read card numbers, names or addresses. Files go straight to Google and are not stored by this app.
 
 ## Notes
 

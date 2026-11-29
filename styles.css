@@ -390,3 +390,15 @@ body:has(#goalDialog[open]) { overflow: hidden; }
 body:has(#aiReview[open]) { overflow: hidden; }
 
 .rv-row input[type=checkbox]:indeterminate, .rv-mh input[type=checkbox]:indeterminate { background: var(--ss-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E") center / 14px no-repeat; box-shadow: none; }
+
+/* choose the card before uploading */
+.cardpick { margin-bottom: 12px; } .cp-label { font-size: .8125rem; color: var(--ss-text); margin: 0 4px 8px; }
+.cp-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ss-surface); color: var(--ss-text-strong); font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--ss-line-strong); transition: background-color .15s, color .15s, box-shadow .15s; }
+.cp-chip:hover { background: var(--ss-well); }
+.cp-chip[aria-checked="true"] { background: var(--ss-accent); color: #fff; box-shadow: none; }
+.cp-chip.add { color: var(--ss-text); background: none; box-shadow: inset 0 0 0 1px var(--ss-line-strong); border-style: none; }
+.cp-add { margin-top: 10px; } .cp-add input { flex: 1; }
+.dropzone.locked { cursor: not-allowed; border-style: dashed; opacity: .75; } .dropzone.locked:hover { border-color: var(--ss-line-strong); }
+.dropzone span b { font-size: inherit; color: var(--ss-text-strong); }
