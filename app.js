@@ -49,6 +49,7 @@ function load() {
       const st = Object.assign(defaultState(), s);
       let changed = assignGoalHues(st.goals || []);
       if (normCats(st.categories)) changed = true;
+      if (normGoals(st.goals)) changed = true;
       if (!Array.isArray(st.settings.hueOrder) || st.settings.hueOrder.length !== 5) { st.settings.hueOrder = randomPerm(); changed = true; }
       if (changed) { try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } }   // keep the colours it picked
       return st;
@@ -250,7 +251,7 @@ function applyConfig(c) {
   if (!c || typeof c !== 'object') return;
   if (c.sources) S.sources = c.sources;
   if (c.categories) { S.categories = c.categories; normCats(S.categories); }
-  if (c.goals) { S.goals = c.goals; if (assignGoalHues(S.goals)) cfgHueAssigned = true; }
+  if (c.goals) { S.goals = c.goals; if (assignGoalHues(S.goals)) cfgHueAssigned = true; if (normGoals(S.goals)) cfgHueAssigned = true; }
   if (c.accounts) S.accounts = c.accounts;
   if (c.cards) S.cards = c.cards;
   if (c.merchantNames) S.merchantNames = c.merchantNames;
@@ -467,7 +468,7 @@ function avatar(name, i) {
 }
 const tone = n => (n < 0 ? 'neg' : '');
 const iconBtn = (act, icon, label, attrs = '') => `<button class="icon-btn" data-act="${act}" ${attrs} aria-label="${label}">${ic(icon)}</button>`;
-const monthNav = title => `<header class="monthnav">${iconBtn('prev', 'chevron-left', 'Previous month')}<h1>${title}</h1>${iconBtn('next', 'chevron-right', 'Next month')}</header>`;
+const monthNav = title => `<header class="monthnav">${iconBtn('prev', 'chevron-left', 'Previous month')}<h1>${title}</h1>${iconBtn('next', 'chevron-right', 'Next month')}</header>`;   // arrows sit next to the month name, easy to reach
 const stat = (label, value, extra = '') => `<div class="stat"><div class="label">${label}</div><div class="num ${extra}">${value}</div></div>`;
 
 /* ---------- screens before sign-in ---------- */
@@ -517,13 +518,22 @@ function accountSection() {
 }
 
 /* ---------- views ---------- */
+let editEntry = null, entryMsg = '';   // { name, id } of the expense being edited
+function entryEditForm(name, e) {
+  return `<form class="entry editing" data-act="entry-save" data-name="${esc(name)}" data-id="${e.id}">
+    <div class="ee-grid"><label>Date<input type="date" name="edate" value="${esc(e.date || '')}"></label>
+      <label>Amount<input type="number" name="eamt" step="0.01" min="0" inputmode="decimal" required value="${Number(e.amt) || 0}"></label>
+      <label class="ee-note">${e.merchant ? esc(merchantLabel(e)) + ' · note' : 'Note'}<input type="text" name="enote" maxlength="120" value="${esc(e.note || '')}"></label></div>
+    <div class="ee-btns"><button class="btn primary sm">Save</button><button type="button" class="btn ghost sm" data-act="entry-cancel">Cancel</button></div></form>`;
+}
 function entryRows(kind, name, list) {
   const rows = list.map(e => {
+    if (kind === 'e' && editEntry && editEntry.id === e.id) return entryEditForm(name, e);
     const card = cardOfEntry(e), title = e.merchant ? merchantLabel(e) : (e.note || 'Entry');
     const sub = [e.date ? shortDate(e.date) : '', card ? card.name : '', e.fixed ? 'Fixed' : '', e.merchant && e.note ? e.note : ''].filter(Boolean).map(esc).join(' · ');
     const grip = kind === 'e' ? `<button class="grip" data-grip="${e.id}" data-name="${esc(name)}" aria-label="Move ${esc(title)} to another category: drag, or press the up and down arrow keys">${ic('grip-vertical', 16)}</button>` : '';
     return `<div class="entry" data-entry="${e.id}">${grip}<span class="entry-t"><span>${esc(title)}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="entry-r"><span class="amt">${money(e.amt)}</span>
-    ${iconBtn('del', 'x', 'Delete entry', `data-kind="${kind}" data-name="${esc(name)}" data-id="${e.id}"`)}</span></div>`; }).join('');
+    ${kind === 'e' ? iconBtn('entry-edit', 'pencil', 'Edit expense', `data-name="${esc(name)}" data-id="${e.id}"`) : ''}${iconBtn('del', 'x', 'Delete entry', `data-kind="${kind}" data-name="${esc(name)}" data-id="${e.id}"`)}</span></div>`; }).join('');
   return `<div class="entries" data-cat="${esc(name)}">${rows}
     <form class="addform" data-act="add" data-kind="${kind}" data-name="${esc(name)}">
       <input type="number" step="0.01" inputmode="decimal" placeholder="Amount" required aria-label="Amount">
@@ -546,7 +556,7 @@ function viewMonth() {
   const r = reminderState();
   const isNow = cur === keyOf(new Date());
   const notice = isNow && r ? `<div class="notice">${ic('bell', 18)}<div><b>${esc(r.title)}</b><span>${esc(r.body)}</span></div></div>` : '';
-  return `${monthNav(monthName(cur))}${notice}
+  return `${monthNav(monthName(cur))}${notice}${entryMsg ? `<p class="note moved-note" role="status">${esc(entryMsg)}</p>` : ''}
   <section class="hero"><div class="label">Balance</div>
     <div class="big ${tone(c.balance)}">${money(c.balance)}</div>
     <div class="sub">${money(c.afterSavings)} after planned savings of ${money(c.planned)}</div>
@@ -582,6 +592,7 @@ function goalCard(g) {
       <label class="target"><span>Monthly target</span>${g.mode === 'amt'
         ? `<input type="number" min="0" step="0.01" value="${Number(g.fixedAmt) || ''}" data-act="goal-val" data-id="${g.id}" aria-label="Fixed amount per month"><em>a month</em>`
         : `<input type="number" min="0" max="100" step="0.5" value="${g.pct}" data-act="goal-val" data-id="${g.id}" aria-label="Percent of income"><em>% of income</em>`}</label>` : ''}
+    ${ed ? `<label class="target"><span>Overall goal (optional)</span><input type="number" min="0" step="1" value="${Number((S.goals.find(x => x.id === g.id) || {}).totalGoal) || ''}" placeholder="none" data-act="goal-total" data-id="${g.id}" aria-label="Overall goal amount"><em>in total</em></label>` : ''}
     <div class="prog"><div class="track"><i style="width:${pct}%"></i></div>
       <div class="prog-l"><span><b>${money(g.moved)}</b> of ${money(g.amount)}</span>
         <span class="${g.done ? 'ok' : ''}">${g.done ? (over ? `Done, ${money(over)} over` : 'Done') : `${money(g.remaining)} left`}</span></div></div>
@@ -593,7 +604,39 @@ function goalCard(g) {
     </form>` : `<button class="btn ghost sm add-dep" data-act="dep-open" data-id="${g.id}">${ic('plus', 14)}Add deposit</button>`}</div>
   </article>`;
 }
+/* ---------- Savings: totals over all months ---------- */
+let savView = 'month';
+function normGoals(goals) { let ch = false; (goals || []).forEach(g => { if (g.totalGoal === undefined && /home/i.test(g.name || '')) { g.totalGoal = 50000; ch = true; } }); return ch; }   // first home: 50k to start with, change it in the goal's edit mode
+function savingsTotals() {
+  const goals = new Map(), accts = new Map();
+  S.goals.forEach(g => goals.set(g.id, { id: g.id, name: g.name, saved: 0, total: Number(g.totalGoal) || 0 }));
+  const add = (map, k, v) => map.set(k, (map.get(k) || 0) + v);
+  for (const k of Object.keys(S.months).sort()) calc(k).plan.forEach(g => {
+    let r = goals.get(g.id); if (!r) goals.set(g.id, r = { id: g.id, name: g.name, saved: 0, total: 0 });
+    r.saved += g.moved;
+    const logged = g.deps.reduce((a, d) => { add(accts, d.account || 'No account', Number(d.amt) || 0); return a + (Number(d.amt) || 0); }, 0);
+    if (g.moved > logged + 0.005) add(accts, 'No account', g.moved - logged);   // months ticked off before deposits were logged
+  });
+  const list = [...goals.values()].filter(r => S.goals.some(g => g.id === r.id) || r.saved > 0);
+  const named = S.accounts.map(a => [a, accts.get(a) || 0]), extra = [...accts].filter(([a, v]) => !S.accounts.includes(a) && v);
+  return { goals: list, accounts: [...named, ...extra], all: list.reduce((a, r) => a + r.saved, 0) };
+}
+function totalsView() {
+  const t = savingsTotals();
+  const cards = t.goals.map(r => { const pct = r.total > 0 ? Math.min(100, r.saved / r.total * 100) : 0, done = r.total > 0 && r.saved >= r.total;
+    return `<article class="goal ${done ? 'done' : ''}" data-hue="${hueOf(r)}"><div class="goal-head"><div class="goal-id"><div class="goal-name">${esc(r.name)}</div>
+      <div class="goal-sub">${r.total > 0 ? `Goal ${money(r.total)}` : 'No overall goal set'}</div></div><b class="goal-amt">${money(r.saved)}</b></div>
+      ${r.total > 0 ? `<div class="prog"><div class="track"><i style="width:${pct}%"></i></div><div class="prog-l"><span><b>${Math.round(pct * 10) / 10}%</b> of the goal</span><span class="${done ? 'ok' : ''}">${done ? 'Goal reached' : `${money(r.total - r.saved)} to go`}</span></div></div>` : ''}</article>`; }).join('');
+  return `<section class="hero"><div class="label">Saved so far</div><div class="big">${money(t.all)}</div><div class="sub">Across all months, every goal</div></section>
+  <div class="sec-head"><h2>By goal</h2></div>
+  <div class="bento">${cards || '<div class="group empty span-all">No goals yet.</div>'}</div>
+  <div class="sec-head"><h2>By account</h2></div>
+  <section class="group">${t.accounts.length ? t.accounts.map(([a, v]) => `<div class="line"><span>${esc(a)}</span><b class="num-md">${money(v)}</b></div>`).join('') : '<div class="empty">No accounts yet. Add them in Settings.</div>'}</section>
+  <p class="note">Set an overall goal on a goal's card: tap the pencil on the This month page.</p>`;
+}
+const savSeg = () => `<div class="seg sav-seg" role="group" aria-label="Savings view">${[['month', 'This month'], ['total', 'Total saved']].map(([v, l]) => `<button data-act="sav-view" data-v="${v}" aria-pressed="${savView === v}">${l}</button>`).join('')}</div>`;
 function viewSavings() {
+  if (savView === 'total') return `<header class="monthnav plain"><h1>Savings</h1></header>${savSeg()}${totalsView()}`;
   const m = ensureMonth(cur), c = calc(cur);
   const goals = c.plan.map(goalCard).join('');
   const byAcct = {};
@@ -601,7 +644,7 @@ function viewSavings() {
   const accts = Object.entries(byAcct);
   const warns = (c.income > 0 && c.planned > c.income ? '<p class="warn">Your savings targets are more than this month\'s income.</p>' : '') +
     (c.afterSavings < 0 && c.income > 0 && c.planned <= c.income ? '<p class="warn">Expenses plus savings are more than this month\'s income.</p>' : '');
-  return `${monthNav(monthName(cur))}
+  return `${monthNav(monthName(cur))}${savSeg()}
   <section class="hero"><div class="label">Planned savings</div><div class="big">${money(c.planned)}</div>
     <div class="sub">${c.pctTotal}% of ${money(c.income)} income</div>
     <div class="stats">${stat('Moved so far', money(c.saved))}${stat('Still to move', money(c.toMove))}${stat('Left after savings', money(c.afterSavings), tone(c.afterSavings))}</div></section>
@@ -778,8 +821,10 @@ document.addEventListener('click', e => {
   if (t.dataset.tab) { tab = t.dataset.tab; render(); return; }
   const a = t.dataset.act, m = S.months[cur];
   switch (a) {
-    case 'prev': cur = shiftKey(cur, -1); break;
-    case 'next': cur = shiftKey(cur, 1); break;
+    case 'prev': cur = shiftKey(cur, -1); entryMsg = ''; editEntry = null; break;
+    case 'next': cur = shiftKey(cur, 1); entryMsg = ''; editEntry = null; break;
+    case 'entry-edit': editEntry = { name: t.dataset.name, id: t.dataset.id }; entryMsg = ''; focusAfterRender = 'form.editing input[name=edate]'; break;
+    case 'entry-cancel': editEntry = null; break;
     case 'goto': cur = t.dataset.key; tab = 'month'; break;
     case 'toggle': open.has(t.dataset.key) ? open.delete(t.dataset.key) : open.add(t.dataset.key); break;
     case 'del': { const d = m[t.dataset.kind === 'i' ? 'income' : 'expenses']; d[t.dataset.name] = d[t.dataset.name].filter(x => x.id !== t.dataset.id); save(); break; }
@@ -789,6 +834,7 @@ document.addEventListener('click', e => {
     case 'goal-modal-open': openGoalDialog(); return;
     case 'goal-modal-close': closeGoalDialog(); return;
     case 'goal-mode': { const g = findGoal(t.dataset.id); if (g) { g.mode = t.dataset.v === 'amt' ? 'amt' : 'pct'; syncTemplate(g); save(); } break; }
+    case 'sav-view': savView = t.dataset.v === 'total' ? 'total' : 'month'; break;
     case 'goal-edit': editing.has(t.dataset.id) ? editing.delete(t.dataset.id) : editing.add(t.dataset.id); break;
     case 'dep-open': addingDep.add(t.dataset.id); focusAfterRender = `form.depform[data-id="${t.dataset.id}"] input`; break;
     case 'dep-cancel': addingDep.delete(t.dataset.id); break;
@@ -879,6 +925,20 @@ document.addEventListener('submit', e => {
       const acct = f.querySelector('select').value, today = new Date(), inMonth = keyOf(today) === cur;
       mo.deposits = mo.deposits || {}; (mo.deposits[g.id] = mo.deposits[g.id] || []).push({ id: uid(), amt, account: acct, date: inMonth ? `${keyOf(today)}-${pad(today.getDate())}` : '' });
       g.account = acct; syncTemplate(g); addingDep.delete(g.id); break; }
+    case 'entry-save': {
+      const m = S.months[cur], list = m && m.expenses[f.dataset.name], e = list && list.find(x => x.id === f.dataset.id), fe = f.elements;
+      const amt = parseFloat(fe.eamt.value); if (!e || !(amt >= 0)) return;
+      e.amt = amt; e.note = fe.enote.value.trim(); const date = fe.edate.value; editEntry = null; entryMsg = '';
+      if (!date) delete e.date; else {
+        e.date = date; const to = date.slice(0, 7);
+        if (to !== cur) {                                              // a date in another month: the expense belongs to that month
+          const nowKey = keyOf(new Date());
+          const tm = S.months[to] || (to >= nowKey ? ensureMonth(to) : (S.months[to] = { income: {}, expenses: {}, plan: [], done: {} }));
+          m.expenses[f.dataset.name] = list.filter(x => x !== e); (tm.expenses[f.dataset.name] = tm.expenses[f.dataset.name] || []).push(e);
+          entryMsg = `Moved to ${monthName(to)}, because its date is in that month.`;
+        }
+      }
+      break; }
     case 'goal-add': { const fx = f.elements, amt = fx.gmode.value === 'amt', val = Math.max(0, parseFloat(fx.gval.value) || 0);
       if (!fx.gname.value.trim() || !(val > 0)) return;
       const g = { id: uid(), name: fx.gname.value.trim(), mode: amt ? 'amt' : 'pct', pct: amt ? 0 : Math.min(100, val), fixedAmt: amt ? val : 0, account: '', hue: nextHue() }; S.goals.push(g); ensureMonth(cur).plan.push({ ...g }); closeGoalDialog(); break; }
@@ -895,6 +955,7 @@ document.addEventListener('change', e => {
   const i = +t.dataset.i;
   switch (a) {
     case 'goal-name': { const g = findGoal(t.dataset.id); g.name = t.value; syncTemplate(g); save(); renderSoon(); return; }
+    case 'goal-total': { const t0 = S.goals.find(x => x.id === t.dataset.id); if (t0) { t0.totalGoal = Math.max(0, parseFloat(t.value) || 0); save(); renderSoon(); } return; }
     case 'goal-val': { const g = findGoal(t.dataset.id), v = Math.max(0, parseFloat(t.value) || 0); if (g.mode === 'amt') g.fixedAmt = v; else g.pct = Math.min(100, v); syncTemplate(g); save(); renderSoon(); return; }
     case 'card-name': { const c = S.cards[i], nv = t.value.trim().slice(0, 40); if (c && nv && nv !== c.name && !S.cards.some(x => x !== c && x.name.toLowerCase() === nv.toLowerCase())) c.name = nv; break; }
     case 'acc-name': { const old = S.accounts[i], nv = t.value.trim();

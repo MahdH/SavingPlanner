@@ -73,8 +73,8 @@ h2 { font-size: .8125rem; font-weight: 500; color: var(--ss-text); margin: 28px 
 }
 
 /* month header */
-.monthnav { display: flex; align-items: center; justify-content: space-between; padding: 8px 0 12px; }
-.monthnav h1 { font-size: 1.0625rem; font-weight: 600; }
+.monthnav { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px 0 12px; }
+.monthnav h1 { font-size: 1.0625rem; font-weight: 600; min-width: 9.5em; text-align: center; }
 .monthnav.plain { justify-content: flex-start; padding-top: 12px; }
 .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: var(--ss-radius-md);
   background: none; color: var(--ss-text); transition: background-color .15s; }
@@ -425,3 +425,11 @@ body.dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; 
 
 /* switch household (Settings) */
 .switch-hh { gap: 10px; } .switch-hh .grow input { width: 100%; }
+
+/* edit an expense in place */
+.entry.editing { display: block; padding: 8px 0 10px; }
+.ee-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ee-grid label { display: flex; flex-direction: column; gap: 4px; font-size: .75rem; color: var(--ss-text); } .ee-grid .ee-note { grid-column: 1 / -1; }
+.ee-btns { display: flex; gap: 8px; margin-top: 10px; }
+.moved-note { margin: 0 0 10px; }
+.sav-seg { margin: 0 0 14px; }
+.monthnav.plain h1 { min-width: 0; text-align: left; }
