@@ -102,3 +102,21 @@ begin
 end $$;
 revoke all on function public.bump_ai_usage(int) from public, anon;
 grant execute on function public.bump_ai_usage(int) to authenticated;
+
+-- Move the signed-in user to another household with its invite code, in one step: a wrong code changes nothing.
+-- The household they leave keeps its data (and its invite code, so they can go back).
+create or replace function public.switch_household(p_code text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare hid uuid; old uuid;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select id into hid from households where invite_code = lower(trim(p_code));
+  if hid is null then raise exception 'invalid invite code'; end if;
+  select household_id into old from members where user_id = auth.uid();
+  if old = hid then raise exception 'already in this household'; end if;
+  delete from members where user_id = auth.uid();
+  insert into members (user_id, household_id) values (auth.uid(), hid);
+  return hid;
+end $$;
+revoke all on function public.switch_household(text) from public, anon;
+grant execute on function public.switch_household(text) to authenticated;

@@ -405,6 +405,26 @@ function stopCloud() {
   if (channel && sb) sb.removeChannel(channel); channel = null;
   synced.config = ''; synced.months = {};
 }
+async function doSwitchHousehold(raw) {
+  const code = String(raw || '').trim(); hhMsg = '';
+  if (!code) return;
+  if (code.toLowerCase() === String(cloud.code || '').toLowerCase()) { hhMsg = 'You are already in this household.'; return render(); }
+  await pushNow();                                                   // whatever is waiting goes to the household being left
+  const n = pendingCount(), old = cloud.name || 'your household';
+  if (!confirm(`Switch to the household with invite code "${code}"?\n\nThis device will then show that household's data instead of "${old}". "${old}" keeps all its data and its invite code is ${cloud.code}, in case you want to go back.` +
+    (n ? `\n\n${n} change${n === 1 ? '' : 's'} on this device ${n === 1 ? "hasn't" : "haven't"} synced yet and will be lost.` : ''))) return;
+  try {
+    const { data, error } = await sb.rpc('switch_household', { p_code: code });
+    if (error) throw error;
+    stopCloud(); lsSet(SYNCED_KEY, null); snapshotKnown = false;
+    const keep = S.settings; S = defaultState(); S.settings = keep; saveLocal();      // the old household's data does not stay on this device
+    cloud.hid = data; cloud.name = ''; cloud.code = ''; msg = ''; screen = 'loading'; render(); await enterApp(false);
+  } catch (e) {
+    hhMsg = /could not find the function|schema cache/i.test(String(e && e.message)) ? 'Run the latest supabase/schema.sql in Supabase (SQL Editor) to enable switching, then try again.'
+      : /invalid invite code/i.test(String(e && e.message)) ? "That invite code doesn't match a household. Check it and try again." : friendlyError(e, 'Could not switch household.');
+    render();
+  }
+}
 async function signOut() {
   if (cloud.on) {
     await pushNow();
@@ -482,6 +502,7 @@ function viewHousehold() {
     <form data-act="hh-join" class="inline"><input type="text" placeholder="Invite code" required><button class="btn">Join</button></form>
     <div class="btnrow"><button class="btn ghost" data-act="signout">${ic('log-out')}Sign out</button></div>`);
 }
+let hhMsg = '';
 function accountSection() {
   if (!sbConfig()) return `<h2>Shared database</h2><div class="group pad"><p class="note">Keep your data in sync between your phones.</p><button class="btn primary" data-act="gosetup">Set up shared database</button></div>`;
   if (!cloud.on) return '';
@@ -489,6 +510,9 @@ function accountSection() {
     <div class="line"><span>Signed in as</span><b>${esc(cloud.email)}</b></div>
     <div class="line"><span>${esc(cloud.name)}</span><span id="syncstatus" class="muted">${esc(cloud.status)}</span></div>
     <div class="line"><span>Invite code for your partner</span><b class="code">${esc(cloud.code)}</b></div>
+    <form class="line switch-hh" data-act="hh-switch"><label class="grow"><span class="muted">Join a different household</span>
+      <input type="text" placeholder="Invite code" required autocomplete="off" autocapitalize="off" aria-label="Invite code of the household to join"></label><button class="btn">${ic('shuffle', 14)}Switch</button></form>
+    ${hhMsg ? `<p class="warn" role="alert">${esc(hhMsg)}</p>` : ''}
     <div class="line"><button class="btn ghost" data-act="signout">${ic('log-out')}Sign out</button></div></div>`;
 }
 
@@ -845,6 +869,7 @@ document.addEventListener('submit', e => {
     case 'auth': doAuth(v1.trim(), v2); return;
     case 'hh-create': doCreateHousehold(v1.trim()); return;
     case 'hh-join': doJoinHousehold(v1); return;
+    case 'hh-switch': doSwitchHousehold(v1); return;
     case 'add': {
       const d = ensureMonth(cur)[f.dataset.kind === 'i' ? 'income' : 'expenses'];
       (d[f.dataset.name] = d[f.dataset.name] || []).push({ id: uid(), amt: parseFloat(v1), note: v2.trim() }); break;
