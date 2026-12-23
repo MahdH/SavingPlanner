@@ -59,6 +59,7 @@ function load() {
 }
 let S = load();
 const save = () => {
+  if (typeof invalidateTags === 'function') invalidateTags();
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
   if (typeof schedulePush === 'function') schedulePush();
 };
@@ -523,7 +524,8 @@ function entryEditForm(name, e) {
   return `<form class="entry editing" data-act="entry-save" data-name="${esc(name)}" data-id="${e.id}">
     <div class="ee-grid"><label>Date<input type="date" name="edate" value="${esc(e.date || '')}"></label>
       <label>Amount<input type="number" name="eamt" step="0.01" min="0" inputmode="decimal" required value="${Number(e.amt) || 0}"></label>
-      <label class="ee-note">${e.merchant ? esc(merchantLabel(e)) + ' · note' : 'Note'}<input type="text" name="enote" maxlength="120" value="${esc(e.note || '')}"></label></div>
+      <label class="ee-note">Merchant (the tag)<input type="text" name="emerch" list="merchantList" maxlength="60" autocomplete="off" value="${esc(e.merchant ? merchantLabel(e) : '')}" placeholder="optional"></label>
+      <label class="ee-note">Note<input type="text" name="enote" maxlength="120" value="${esc(e.note || '')}"></label></div>
     <div class="ee-btns"><button class="btn primary sm">Save</button><button type="button" class="btn ghost sm" data-act="entry-cancel">Cancel</button></div></form>`;
 }
 function entryRows(kind, name, list) {
@@ -537,7 +539,7 @@ function entryRows(kind, name, list) {
   return `<div class="entries" data-cat="${esc(name)}">${rows}
     <form class="addform" data-act="add" data-kind="${kind}" data-name="${esc(name)}">
       <input type="number" step="0.01" inputmode="decimal" placeholder="Amount" required aria-label="Amount">
-      <input type="text" placeholder="Note" aria-label="Note"><button class="btn primary">Add</button></form></div>`;
+      <input type="text" ${kind === 'e' ? 'list="merchantList" ' : ''}placeholder="${kind === 'e' ? 'Merchant or note' : 'Note'}" autocomplete="off" aria-label="${kind === 'e' ? 'Merchant or note' : 'Note'}"><button class="btn primary">Add</button></form></div>`;
 }
 function section(kind, names, m, label) {
   const data = kind === 'i' ? m.income : m.expenses;
@@ -717,13 +719,20 @@ function viewSettings() {
 const views = { month: viewMonth, savings: viewSavings, history: viewHistory, tags: viewTags, settings: viewSettings };
 const screens = { setup: viewSetup, auth: viewAuth, household: viewHousehold, offline: viewOffline, loading: () => '' };
 function render() {
+  invalidateTags();
   $app.innerHTML = screen === 'app' ? views[tab]() : screens[screen]();
   $app.classList.toggle('wide', screen === 'app' && tab === 'savings');
   document.getElementById('tabs').hidden = screen !== 'app';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   tintCards();
   renderNetBar();
+  fillMerchantList();
   if (focusAfterRender) { const el = document.querySelector(focusAfterRender); focusAfterRender = null; if (el) el.focus(); }
+}
+// names of the merchants you already have, offered while typing a merchant or a note (so the same shop always gets the same tag)
+function fillMerchantList() {
+  const el = document.getElementById('merchantList'); if (!el) return;
+  el.innerHTML = screen === 'app' ? merchantIndex().groups.map(g => [g.name, Object.values(g.cats).reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1]).slice(0, 300).map(([n]) => `<option value="${esc(n)}"></option>`).join('') : '';
 }
 // Savings tab only: one soft random colour per card, different for each; the big total card (.hero) stays neutral
 function tintCards() {
@@ -735,6 +744,15 @@ function tintCards() {
     if (!el.dataset.hue) el.dataset.hue = order[i++ % 5];
   });
 }
+
+/* ---------- undo bar ---------- */
+let toastTimer = null, toastUndo = null;
+function showToast(msg, undo) {
+  const el = document.getElementById('toast'); if (!el) return;
+  toastUndo = undo; el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button class="btn sm" data-act="toast-undo">Undo</button>' : ''}`; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 7000);
+}
+function hideToast() { const el = document.getElementById('toast'); if (el) el.hidden = true; toastUndo = null; clearTimeout(toastTimer); }
 
 /* ---------- actions ---------- */
 function download(name, text, type) {
@@ -827,7 +845,11 @@ document.addEventListener('click', e => {
     case 'entry-cancel': editEntry = null; break;
     case 'goto': cur = t.dataset.key; tab = 'month'; break;
     case 'toggle': open.has(t.dataset.key) ? open.delete(t.dataset.key) : open.add(t.dataset.key); break;
-    case 'del': { const d = m[t.dataset.kind === 'i' ? 'income' : 'expenses']; d[t.dataset.name] = d[t.dataset.name].filter(x => x.id !== t.dataset.id); save(); break; }
+    case 'del': { const kind = t.dataset.kind === 'i' ? 'income' : 'expenses', nm = t.dataset.name, mk = cur, d = m[kind], i = d[nm].findIndex(x => x.id === t.dataset.id), e = d[nm][i]; if (!e) return;
+      d[nm] = d[nm].filter(x => x.id !== t.dataset.id); save();
+      showToast(`Deleted ${money(e.amt)} from ${nm}`, () => { const mm = S.months[mk]; if (!mm) return; const l = mm[kind][nm] = mm[kind][nm] || []; l.splice(Math.min(i, l.length), 0, e); save(); });
+      break; }
+    case 'toast-undo': { const u = toastUndo; hideToast(); if (u) u(); break; }
     case 'goal-del': { const id = t.dataset.id, n = ((m.deposits || {})[id] || []).length;
       if (n && !confirm(`This goal has ${n} deposit${n === 1 ? '' : 's'} logged this month. Remove it anyway?`)) return;
       editing.delete(id); addingDep.delete(id); m.plan = m.plan.filter(g => g.id !== id); if (m.deposits) delete m.deposits[id]; S.goals = S.goals.filter(g => g.id !== id); save(); break; }
@@ -917,8 +939,18 @@ document.addEventListener('submit', e => {
     case 'hh-join': doJoinHousehold(v1); return;
     case 'hh-switch': doSwitchHousehold(v1); return;
     case 'add': {
-      const d = ensureMonth(cur)[f.dataset.kind === 'i' ? 'income' : 'expenses'];
-      (d[f.dataset.name] = d[f.dataset.name] || []).push({ id: uid(), amt: parseFloat(v1), note: v2.trim() }); break;
+      const kind = f.dataset.kind, mo = ensureMonth(cur), d = mo[kind === 'i' ? 'income' : 'expenses'], amt = parseFloat(v1), text = v2.replace(/\s+/g, ' ').trim();
+      if (!(amt >= 0)) return;
+      const entry = { id: uid(), amt, note: text };
+      if (kind === 'e') {
+        const tag = text ? findTag(text) : null;
+        if (tag) { entry.merchant = tag.name; entry.note = ''; }                      // you typed a shop that already has a tag: it joins that tag
+        if (cur === keyOf(new Date())) entry.date = todayISO();                         // today's purchases carry today's date
+        const toks = entry.merchant ? canonTokens(normMerchant(entry.merchant)) : null, low = text.toLowerCase();
+        const twin = entry.date && Object.values(mo.expenses).flat().find(e => e.date === entry.date && Math.abs((Number(e.amt) || 0) - amt) < 0.005 && (toks ? e.merchant && sameMerchant(canonTokens(merchantKeyOf(e)), toks) : (e.note || '').toLowerCase() === low));
+        if (twin && !confirm(`You already added ${money(amt)}${entry.merchant ? ' at ' + entry.merchant : text ? ' for ' + text : ''} today. Add it again?`)) return;
+      }
+      (d[f.dataset.name] = d[f.dataset.name] || []).push(entry); break;
     }
     case 'dep-add': { const mo = ensureMonth(cur), g = findGoal(f.dataset.id); if (!g) return;
       const amt = round2(parseFloat(v1)); if (!(amt > 0)) return;
@@ -928,7 +960,9 @@ document.addEventListener('submit', e => {
     case 'entry-save': {
       const m = S.months[cur], list = m && m.expenses[f.dataset.name], e = list && list.find(x => x.id === f.dataset.id), fe = f.elements;
       const amt = parseFloat(fe.eamt.value); if (!e || !(amt >= 0)) return;
-      e.amt = amt; e.note = fe.enote.value.trim(); const date = fe.edate.value; editEntry = null; entryMsg = '';
+      e.amt = amt; e.note = fe.enote.value.trim();
+      const mer = fe.emerch.value.replace(/\s+/g, ' ').trim(); if (!mer) delete e.merchant; else { const g = findTag(mer); e.merchant = g ? g.name : mer; }
+      const date = fe.edate.value; editEntry = null; entryMsg = '';
       if (!date) delete e.date; else {
         e.date = date; const to = date.slice(0, 7);
         if (to !== cur) {                                              // a date in another month: the expense belongs to that month

@@ -135,29 +135,52 @@ async function aiRun() {
 }
 
 /* ---------- the review ---------- */
-function aiExistingCounts() {   // purchases already in the app, so a statement imported twice is not added twice
-  const counts = {};
-  for (const m of Object.values(S.months)) for (const list of Object.values(m.expenses || {})) for (const e of list) {
-    if (!e.date || !e.merchant) continue;
-    const k = `${e.date}|${(Number(e.amt) || 0).toFixed(2)}|${merchantKeyOf(e)}`; counts[k] = (counts[k] || 0) + 1;
-  }
-  return counts;
-}
 const aiSigned = r => (r.type === 'refund' ? -1 : 1) * r.amount;
-const aiKey = r => `${r.date}|${aiSigned(r).toFixed(2)}|${normMerchant(r.merchant) || String(r.merchant).toLowerCase().trim()}`;
+const daysApart = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+function aiExisting() {   // every purchase already in the app, with its spelling reduced to comparable words
+  const out = [];
+  for (const m of Object.values(S.months)) for (const [cat, list] of Object.entries(m.expenses || {})) for (const e of list) {
+    if (!e.date) continue;
+    out.push({ date: e.date, amt: Number(e.amt) || 0, toks: e.merchant ? canonTokens(merchantKeyOf(e)) : null, note: e.note || e.merchant || '', used: false });
+  }
+  return out;
+}
+/* Check every line against what is already in the app:
+   - same shop, same amount, same date           -> "Already added": left out
+   - same amount and date as an entry you typed by hand (no shop name), or the same shop and amount a day or two apart
+     (purchase date against posting date)         -> "Maybe added": left out, tick it to keep it
+   - a shop that already has a tag               -> takes that tag's name (and its usual category when the AI had none) */
+function aiCheckRows(rows) {
+  const ex = aiExisting(), names = [];
+  for (const r of rows) {
+    r._t = canonTokens(normMerchant(r.merchant) || String(r.merchant).toLowerCase().trim());
+    const tag = findTag(r.merchant);
+    if (tag) { r.merchant = tag.name; r.tag = true; if (tag.cat && (!r.category || r.category === 'Other') && S.categories.some(c => c.name === tag.cat)) r.category = tag.cat; }
+    else { const local = names.find(n => sameMerchant(n.t, r._t)); if (local) r.merchant = local.name; else names.push({ t: r._t, name: r.merchant }); }
+  }
+  const todo = rows.filter(r => r.importable), taken = [];
+  const take = (r, test, kind, why) => {
+    const hit = ex.find(e => !e.used && Math.abs(e.amt - aiSigned(r)) < 0.005 && test(e)) || taken.find(e => !e.used && e.fid !== r.fid && Math.abs(e.amt - aiSigned(r)) < 0.005 && test(e));
+    if (!hit) return false; hit.used = true; r.dupe = kind; r.dupeWhy = why(hit); r.include = false; return true;
+  };
+  for (const r of todo) { r.dupe = ''; r.dupeWhy = ''; take(r, e => e.date === r.date && e.toks && sameMerchant(e.toks, r._t), 'dup', () => 'Same shop, amount and date as one you already have.'); }
+  for (const r of todo) if (!r.dupe) take(r, e => e.date === r.date && !e.toks, 'maybe', e => `Same amount and date as "${e.note || 'an entry you added'}".`);
+  for (const r of todo) if (!r.dupe) take(r, e => e.toks && sameMerchant(e.toks, r._t) && daysApart(e.date, r.date) <= 2, 'maybe', e => `Same shop and amount, ${Math.round(daysApart(e.date, r.date))} day${Math.round(daysApart(e.date, r.date)) === 1 ? '' : 's'} apart (purchase date against posting date).`);
+  for (const r of todo) if (!r.dupe) taken.push({ date: r.date, amt: aiSigned(r), toks: r._t, fid: r.fid, used: false });   // an overlapping screenshot can repeat lines from an earlier file
+  return rows;
+}
 function aiBuildReview() {
-  const counts = aiExistingCounts(), rv = { files: [], rows: [], busy: false }, today = todayISO();
+  const rv = { files: [], rows: [], busy: false }, today = todayISO();
   for (const f of ai.files.filter(x => x.status === 'done' && !x.imported)) {
     const doc = f.res.document;
     rv.files.push({ fid: f.id, name: f.name, doc, cardId: f.cardId });
     for (const t of f.res.transactions) {
       const importable = t.type === 'expense' || t.type === 'refund' || t.type === 'fee';
-      const row = { id: aiId(), fid: f.id, date: t.date || doc.periodEnd || today, dateGuess: !t.date, merchant: t.merchant, description: t.description, amount: t.amount,
-        type: t.type, category: t.category, confidence: t.confidence, importable, include: importable && t.type !== 'fee', dupe: false };
-      if (importable) { const k = aiKey(row); if ((counts[k] || 0) > 0) { counts[k]--; row.dupe = true; row.include = false; } }
-      rv.rows.push(row);
+      rv.rows.push({ id: aiId(), fid: f.id, date: t.date || doc.periodEnd || today, dateGuess: !t.date, merchant: t.merchant, description: t.description, amount: t.amount,
+        type: t.type, category: t.category, confidence: t.confidence, importable, include: importable && t.type !== 'fee', dupe: '', dupeWhy: '', tag: false });
     }
   }
+  aiCheckRows(rv.rows);
   return rv;
 }
 function aiOpenReview() {
@@ -187,13 +210,15 @@ function aiRenderReview() {
     return `<section class="rv-month"><label class="rv-mh"><input type="checkbox" data-act="rv-month" data-key="${k}" data-some="${pick.some(r => r.include) && !pick.every(r => r.include) ? 1 : 0}" ${pick.length && pick.every(r => r.include) ? 'checked' : ''} aria-label="Select all in ${monthName(k)}"><b>${monthName(k)}</b><span>${inc.length} of ${rows.length} lines · ${money(sum)}</span></label>
       ${rows.map(r => `<div class="rv-row${r.dupe ? ' dupe' : ''}${r.confidence === 'low' || r.dateGuess ? ' low' : ''}">
         <input type="checkbox" data-act="rv-inc" data-id="${r.id}" ${r.include ? 'checked' : ''} aria-label="Include ${esc(r.merchant)}">
-        <div class="rv-f"><div class="rv-l1"><input type="text" class="rv-merch" value="${esc(r.merchant)}" data-act="rv-merchant" data-id="${r.id}" aria-label="Merchant"><input type="number" step="0.01" min="0" class="rv-amt" value="${r.amount}" data-act="rv-amount" data-id="${r.id}" aria-label="Amount"></div>
+        <div class="rv-f"><div class="rv-l1"><input type="text" class="rv-merch" list="merchantList" value="${esc(r.merchant)}" data-act="rv-merchant" data-id="${r.id}" aria-label="Merchant"><input type="number" step="0.01" min="0" class="rv-amt" value="${r.amount}" data-act="rv-amount" data-id="${r.id}" aria-label="Amount"></div>
           <div class="rv-l2"><input type="date" class="rv-date" value="${r.date}" data-act="rv-date" data-id="${r.id}" aria-label="Date"><select data-act="rv-cat" data-id="${r.id}" aria-label="Category">${catOpts(r.category)}</select>
-            ${r.dupe ? '<span class="rv-b">Already added</span>' : ''}${r.type === 'refund' ? '<span class="rv-b">Refund</span>' : ''}${r.type === 'fee' ? '<span class="rv-b">Fee</span>' : ''}${r.dateGuess ? '<span class="rv-b warn">Check date</span>' : r.confidence === 'low' ? '<span class="rv-b warn">Check</span>' : ''}${cardName(r.fid) ? `<span class="rv-b card">${esc(cardName(r.fid))}</span>` : ''}</div></div></div>`).join('')}</section>`;
+            ${r.dupe === 'dup' ? `<span class="rv-b" title="${esc(r.dupeWhy)}">Already added</span>` : r.dupe ? `<span class="rv-b warn" title="${esc(r.dupeWhy)}">Maybe added</span>` : ''}${r.tag && !r.dupe ? '<span class="rv-b tag">Existing tag</span>' : ''}${r.type === 'refund' ? '<span class="rv-b">Refund</span>' : ''}${r.type === 'fee' ? '<span class="rv-b">Fee</span>' : ''}${r.dateGuess ? '<span class="rv-b warn">Check date</span>' : r.confidence === 'low' ? '<span class="rv-b warn">Check</span>' : ''}${cardName(r.fid) ? `<span class="rv-b card">${esc(cardName(r.fid))}</span>` : ''}</div></div></div>`).join('')}</section>`;
   }).join('');
   const skipped = rv.rows.filter(r => !r.importable);
   const skippedHtml = skipped.length ? `<details class="rv-skipped"><summary>Skipped: ${skipped.length} line${skipped.length === 1 ? '' : 's'} (payments, transfers, income)</summary>${skipped.map(r => `<div class="rv-sk"><span>${esc(r.date)} · ${esc(r.merchant)}</span><span>${esc(r.type)} · ${money(r.amount)}</span></div>`).join('')}</details>` : '';
-  body.innerHTML = `${files}${monthHtml || '<div class="empty">No purchases found in these files.</div>'}${skippedHtml}`;
+  const nDup = importable.filter(r => r.dupe === 'dup').length, nMaybe = importable.filter(r => r.dupe === 'maybe').length, nTag = importable.filter(r => r.tag).length;
+  const info = nDup + nMaybe + nTag ? `<div class="rv-check">${[nDup ? `${nDup} already added, left out` : '', nMaybe ? `${nMaybe} maybe added (tick to keep)` : '', nTag ? `${nTag} matched an existing tag` : ''].filter(Boolean).join(' · ')}</div>` : '';
+  body.innerHTML = `${files}${info}${monthHtml || '<div class="empty">No purchases found in these files.</div>'}${skippedHtml}`;
   body.querySelectorAll('.rv-mh input[data-some="1"]').forEach(el => { el.indeterminate = true; });   // some lines of the month are ticked
   body.scrollTop = st;
   aiRenderFoot();
@@ -266,7 +291,7 @@ document.addEventListener('change', e => {
   const row = rv.rows.find(r => r.id === t.dataset.id), file = rv.files.find(x => x.fid === t.dataset.fid);
   if (a === 'rv-inc' && row) { row.include = t.checked; aiRenderReview(); }
   else if (a === 'rv-month') { rv.rows.filter(r => r.importable && r.date.slice(0, 7) === t.dataset.key && !r.dupe).forEach(r => { r.include = t.checked; }); aiRenderReview(); }
-  else if (a === 'rv-merchant' && row) { row.merchant = t.value.trim().slice(0, 60) || row.merchant; aiRenderFoot(); }
+  else if (a === 'rv-merchant' && row) { row.merchant = t.value.trim().slice(0, 60) || row.merchant; const g = findTag(row.merchant); row.tag = !!g; if (g) row.merchant = g.name; aiRenderReview(); }
   else if (a === 'rv-amount' && row) { const v = Math.abs(parseFloat(t.value)); if (v > 0) row.amount = r2(v); else t.value = row.amount; aiRenderFoot(); }
   else if (a === 'rv-cat' && row) { row.category = t.value; }
   else if (a === 'rv-date' && row) { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { row.date = t.value; row.dateGuess = false; } aiRenderReview(); }
