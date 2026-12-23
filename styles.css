@@ -446,3 +446,4 @@ body.dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; 
 .capbar { height: 6px; border-radius: 999px; background: var(--ss-well); margin-top: 12px; overflow: hidden; } .capbar i { display: block; height: 100%; background: var(--ss-text-strong); border-radius: inherit; } .capbar.over i { background: var(--ss-danger-text); }
 .cc-btn { margin: 0 auto 0 12px; }
 .cc-l1 { display: flex; justify-content: space-between; gap: 10px; } .cc-l1 b { min-width: 0; overflow-wrap: anywhere; color: var(--ss-text-strong); font-weight: 500; } .cc-l1 span { flex: none; font-size: .8125rem; color: var(--ss-text); font-variant-numeric: tabular-nums; }
+.goal-foot .goal-rm { float: right; color: var(--ss-danger-text); }

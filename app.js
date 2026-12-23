@@ -592,7 +592,7 @@ function goalCard(g) {
     : `<div class="goal-id"><div class="goal-name">${esc(g.name)}</div><div class="goal-sub">${g.mode === 'amt' ? `Fixed ${money(Number(g.fixedAmt) || 0)} a month` : `${g.pct}% of income`}</div></div>`;
   return `<article class="goal ${g.done ? 'done' : ''}" data-hue="${hueOf(g)}">
     <div class="goal-head">${title}<b class="goal-amt">${money(g.amount)}</b>
-      ${iconBtn('goal-edit', ed ? 'check' : 'pencil', ed ? 'Done editing' : 'Edit goal', `data-id="${g.id}"`)}${iconBtn('goal-del', 'x', 'Remove goal', `data-id="${g.id}"`)}</div>
+      ${iconBtn('goal-edit', ed ? 'check' : 'pencil', ed ? 'Done editing' : 'Edit goal', `data-id="${g.id}"`)}</div>
     ${ed ? `<div class="seg goal-mode" role="group" aria-label="Target type"><button data-act="goal-mode" data-id="${g.id}" data-v="pct" aria-pressed="${g.mode !== 'amt'}">% of income</button><button data-act="goal-mode" data-id="${g.id}" data-v="amt" aria-pressed="${g.mode === 'amt'}">Fixed amount</button></div>
       <label class="target"><span>Monthly target</span>${g.mode === 'amt'
         ? `<input type="number" min="0" step="0.01" value="${Number(g.fixedAmt) || ''}" data-act="goal-val" data-id="${g.id}" aria-label="Fixed amount per month"><em>a month</em>`
@@ -606,7 +606,7 @@ function goalCard(g) {
       <input type="number" min="0" step="0.01" inputmode="decimal" placeholder="Deposit amount" required aria-label="Deposit amount">
       <div class="inline"><select required aria-label="Account for this deposit">${acctOptions(g.account || '')}</select><button class="btn primary">Add</button><button type="button" class="btn ghost" data-act="dep-cancel" data-id="${g.id}">Cancel</button></div>
       ${g.remaining > 0 ? `<button type="button" class="btn ghost sm fill" data-act="dep-fill" data-left="${g.remaining}">Fill remaining ${money(g.remaining)}</button>` : ''}
-    </form>` : `<button class="btn ghost sm add-dep" data-act="dep-open" data-id="${g.id}">${ic('plus', 14)}Add deposit</button>`}</div>
+    </form>` : `<button class="btn ghost sm add-dep" data-act="dep-open" data-id="${g.id}">${ic('plus', 14)}Add deposit</button>${ed ? `<button class="btn ghost sm goal-rm" data-act="goal-del" data-id="${g.id}">Remove goal</button>` : ''}`}</div>
   </article>`;
 }
 /* ---------- Savings: totals over all months ---------- */
