@@ -441,3 +441,6 @@ body.dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; 
 /* undo bar */
 #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 60; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 10px 12px 10px 16px; border-radius: 999px; background: var(--ss-text-strong); color: var(--ss-canvas); font-size: .875rem; box-shadow: var(--ss-shadow-lift); }
 #toast[hidden] { display: none; } #toast .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--ss-canvas) 40%, transparent); }
+
+.spendcap { margin-top: 12px; padding-bottom: 18px; } .spendcap .big.neg { color: var(--ss-danger-text); }
+.capbar { height: 6px; border-radius: 999px; background: var(--ss-well); margin-top: 12px; overflow: hidden; } .capbar i { display: block; height: 100%; background: var(--ss-text-strong); border-radius: inherit; } .capbar.over i { background: var(--ss-danger-text); }
