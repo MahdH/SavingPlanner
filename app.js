@@ -102,12 +102,7 @@ function ensureMonth(k) {
 function calc(k) {
   const m = S.months[k] || { income: {}, expenses: {}, plan: S.goals, done: {}, deposits: {} };
   const income = Object.values(m.income).reduce((a, l) => a + sum(l), 0);
-  const fixedNames = new Set(S.categories.filter(c => c.fixed).map(c => c.name));
-  let expenses = 0, variable = 0;
-  for (const [name, list] of Object.entries(m.expenses)) {
-    expenses += sum(list);
-    if (!fixedNames.has(name)) variable += sum(list.filter(e => !e.fixed));   // a fixed expense is one added from Settings (or any entry in an older "Fixed" category)
-  }
+  const expenses = Object.values(m.expenses).reduce((a, l) => a + sum(l), 0);
   // a goal's target for the month is a % of that month's income
   const plan = (m.plan || []).map(g => {
     const amount = g.mode === 'amt' ? round2(Number(g.fixedAmt) || 0) : round2(income * (Number(g.pct) || 0) / 100);
@@ -119,7 +114,7 @@ function calc(k) {
   const planned = plan.reduce((a, g) => a + g.amount, 0);
   const pctTotal = income > 0 ? Math.round(planned / income * 1000) / 10 : 0;
   const saved = plan.reduce((a, g) => a + g.moved, 0);
-  return { income, expenses, variable, balance: income - expenses, plan, planned, pctTotal, saved, toMove: Math.max(0, round2(planned - saved)), afterSavings: income - expenses - planned };
+  return { income, expenses, balance: income - expenses, plan, planned, pctTotal, saved, toMove: Math.max(0, round2(planned - saved)), afterSavings: income - expenses - planned };
 }
 
 /* ---------- ui state ---------- */
@@ -553,15 +548,16 @@ function section(kind, names, m, label) {
       <span class="amt ${v ? '' : 'zero'}">${money(v)}</span><span class="chev ${isOpen ? 'open' : ''}">${ic('chevron-down', 14)}</span></button>${isOpen ? entryRows(kind, n, list) : ''}`;
   }).join('') + '</div>';
 }
-// what was spent apart from rent, against the most the month allows (45% of income)
+// the month's top card: what can still be spent out of the most the month allows (45% of income), rent included
 const SPEND_CAP_PCT = 45;
-function spendCap(m, c) {
-  let rent = 0;
-  for (const [name, list] of Object.entries(m.expenses)) for (const e of list) if (/^rent\b/i.test(name) || (e.fixed && /\brent\b/i.test(e.note || ''))) rent += Number(e.amt) || 0;
-  const spent = round2(c.expenses - rent), cap = round2(c.income * SPEND_CAP_PCT / 100), left = round2(cap - spent), pct = cap > 0 ? Math.min(100, Math.max(0, spent / cap * 100)) : 0;
-  return `<section class="hero spendcap"><div class="label">Spent, not counting rent</div><div class="big ${left < 0 ? 'neg' : ''}">${money(spent)}</div>
-    <div class="sub">${cap > 0 ? `${SPEND_CAP_PCT}% of income is ${money(cap)}: ${left >= 0 ? `${money(left)} left to spend` : `${money(-left)} over`}` : `Add income to see the ${SPEND_CAP_PCT}% limit`}</div>
-    ${cap > 0 ? `<div class="capbar${left < 0 ? ' over' : ''}" role="img" aria-label="${Math.round(pct)}% of the limit used"><i style="width:${pct}%"></i></div>` : ''}</section>`;
+function spendCard(c) {
+  const spent = round2(c.expenses), cap = round2(c.income * SPEND_CAP_PCT / 100), left = round2(cap - spent), over = cap > 0 && left < 0;
+  const pct = cap > 0 ? Math.min(100, Math.max(0, spent / cap * 100)) : 0;
+  return `<section class="hero spendcap"><div class="label">${over ? 'Over the limit' : 'Left to spend'}</div>
+    <div class="big ${over ? 'neg' : ''}">${money(cap > 0 ? Math.abs(left) : 0)}</div>
+    <div class="sub">${cap > 0 ? `${money(spent)} spent of ${money(cap)} (${SPEND_CAP_PCT}% of income)` : `Add income to see your ${SPEND_CAP_PCT}% limit`}</div>
+    ${cap > 0 ? `<div class="capbar${over ? ' over' : ''}" role="img" aria-label="${Math.round(spent / cap * 100)}% of the limit used"><i style="width:${pct}%"></i></div>` : ''}
+    <div class="stats two">${stat('Income', money(c.income))}${stat('Expenses', money(c.expenses))}</div></section>`;
 }
 function viewMonth() {
   const m = ensureMonth(cur), c = calc(cur);
@@ -569,11 +565,7 @@ function viewMonth() {
   const isNow = cur === keyOf(new Date());
   const notice = isNow && r ? `<div class="notice">${ic('bell', 18)}<div><b>${esc(r.title)}</b><span>${esc(r.body)}</span></div></div>` : '';
   return `${monthNav(monthName(cur))}${notice}${entryMsg ? `<p class="note moved-note" role="status">${esc(entryMsg)}</p>` : ''}
-  <section class="hero"><div class="label">Balance</div>
-    <div class="big ${tone(c.balance)}">${money(c.balance)}</div>
-    <div class="sub">${money(c.afterSavings)} after planned savings of ${money(c.planned)}</div>
-    <div class="stats">${stat('Income', money(c.income))}${stat('Expenses', money(c.expenses))}${stat('Spent, no fixed', money(c.variable))}</div></section>
-  ${spendCap(m, c)}
+  ${spendCard(c)}
   ${section('i', S.sources, m, 'Income')}
   ${section('e', S.categories, m, 'Expenses')}`;
 }
@@ -716,7 +708,7 @@ function viewSettings() {
   <p class="note">These show up as choices on each savings goal.</p>
   <h2>Expense categories</h2><div class="group">${cats}</div>
   <form class="inline" data-act="cat-add"><input type="text" placeholder="Add a category" required><button class="btn">${ic('plus')}Add</button></form>
-  <p class="note">Add fixed expenses, like rent or internet, under the category they belong to. They are added to every new month, and left out of "Spent, no fixed". Changing them affects new months only.</p>
+  <p class="note">Add fixed expenses, like rent or internet, under the category they belong to. They are added to every new month. Changing them affects new months only.</p>
   <h2>Backup and import</h2><div class="group pad">
     <div class="btnrow"><button class="btn" data-act="export">Download backup</button>
     <label class="btn">Restore backup<input type="file" accept=".json" data-act="restore" hidden></label></div>
