@@ -87,20 +87,22 @@ async function prepareFile(file) {
 }
 
 /* ---------- the call to our server function ---------- */
-async function aiExtract(prep) {
+async function aiPost(body) {
   let token = '';
   try { const s = await sb.auth.getSession(); token = s && s.data && s.data.session ? s.data.session.access_token : ''; } catch (e) { /* offline */ }
   if (!token) throw aiErr('not_signed_in');
-  const r = await fetch('/api/extract', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    body: JSON.stringify({ mime: prep.mime, data: prep.data, categories: S.categories.map(c => c.name), today: todayISO() }),
-  });
+  const r = await fetch('/api/extract', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
   let j = null; try { j = await r.json(); } catch (e) { /* not JSON: a platform error page */ }
-  if (j && j.ok) { if (!j.transactions.length) throw aiErr('empty'); return j; }
+  if (j && j.ok) return j;
   if (j && j.message) throw Object.assign(new Error(j.message), { fromServer: true, code: j.code, detail: j.detail });
   if (r.status === 404 || r.status === 405) throw aiErr('not_set_up');
   if (r.status === 413) throw aiErr('too_big');
   throw aiErr('server_fail');
+}
+async function aiExtract(prep) {
+  const j = await aiPost({ mime: prep.mime, data: prep.data, categories: S.categories.map(c => c.name), today: todayISO() });
+  if (!j.transactions.length) throw aiErr('empty');
+  return j;
 }
 
 function aiAdd(list) {
@@ -149,13 +151,19 @@ function aiExisting() {   // every purchase already in the app, with its spellin
    - same shop, same amount, same date           -> "Already added": left out
    - same amount and date as an entry you typed by hand (no shop name), or the same shop and amount a day or two apart
      (purchase date against posting date)         -> "Maybe added": left out, tick it to keep it
-   - a shop that already has a tag               -> takes that tag's name (and its usual category when the AI had none) */
+   - a shop that already has a tag               -> takes that tag's name and its usual category */
+function usualCat(tag) {   // the category this shop is (nearly) always in; 'Other' says nothing about the shop
+  if (!tag || !tag.cat || tag.cat === 'Other' || !S.categories.some(c => c.name === tag.cat)) return '';
+  return tag.cats[tag.cat] >= 0.8 * Object.values(tag.cats).reduce((a, b) => a + b, 0) ? tag.cat : '';
+}
 function aiCheckRows(rows) {
   const ex = aiExisting(), names = [];
   for (const r of rows) {
     r._t = canonTokens(normMerchant(r.merchant) || String(r.merchant).toLowerCase().trim());
     const tag = findTag(r.merchant);
-    if (tag) { r.merchant = tag.name; r.tag = true; if (tag.cat && (!r.category || r.category === 'Other') && S.categories.some(c => c.name === tag.cat)) r.category = tag.cat; }
+    const usual = usualCat(tag), rule = catByRule(r.merchant);
+    if (usual) r.category = usual; else if (rule) r.category = rule;      // where you keep this shop, then what a well-known shop is, then the AI's choice
+    if (tag) { r.merchant = tag.name; r.tag = true; }
     else { const local = names.find(n => sameMerchant(n.t, r._t)); if (local) r.merchant = local.name; else names.push({ t: r._t, name: r.merchant }); }
   }
   const todo = rows.filter(r => r.importable), taken = [];
@@ -185,6 +193,7 @@ function aiBuildReview() {
 }
 function aiOpenReview() {
   const rv = aiBuildReview(); if (!rv.files.length) return;
+  cc = null; document.getElementById('aiReviewTitle').textContent = 'Review import';
   ai.review = rv; aiRenderReview();
   const d = document.getElementById('aiReview'); if (d && !d.open) d.showModal();
 }

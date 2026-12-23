@@ -541,7 +541,7 @@ function section(kind, names, m, label) {
   const all = [...new Set([...names.map(n => n.name || n), ...Object.keys(data)])];
   const fixed = new Set(S.categories.filter(c => c.fixed).map(c => c.name));
   const total = all.reduce((a, n) => a + sum(data[n] || []), 0);
-  return `<div class="sec-head"><h2>${label}</h2><span class="muted num-sm">${money(total)}</span></div><div class="group">` + all.map(n => {
+  return `<div class="sec-head"><h2>${label}</h2>${kind === 'e' ? '<button class="btn sm cc-btn" data-act="cc-open">Check categories</button>' : ''}<span class="muted num-sm">${money(total)}</span></div><div class="group">` + all.map(n => {
     const list = data[n] || [], isOpen = open.has(`${kind}:${n}`), v = sum(list);
     return `<button class="row" data-act="toggle" data-key="${kind}:${esc(n)}" aria-expanded="${isOpen}">
       ${kind === 'i' ? avatar(n, Math.max(0, S.sources.indexOf(n))) : ''}<span class="name">${esc(n)}${kind === 'e' && (fixed.has(n) || list.some(e => e.fixed)) ? '<span class="badge">Fixed</span>' : ''}</span>
