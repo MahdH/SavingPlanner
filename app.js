@@ -239,7 +239,7 @@ async function retryNow() {
 }
 
 function isPristine(m) {
-  return !Object.values(m.income || {}).some(l => l.length) && !(m.done && Object.values(m.done).some(Boolean)) && !(m.deposits && Object.values(m.deposits).some(l => l.length)) &&
+  return !Object.values(m.income || {}).some(l => l.length) && !(m.done && Object.values(m.done).some(Boolean)) && !(m.deposits && Object.values(m.deposits).some(l => l.length)) && !Object.values(m.spends || {}).some(l => l.length) && !(m.transfers || []).length &&
     Object.values(m.expenses || {}).every(l => l.every(e => e.note === 'Recurring'));
 }
 const configOf = () => ({ sources: S.sources, categories: S.categories, goals: S.goals, accounts: S.accounts, cards: S.cards, merchantNames: S.merchantNames, currency: S.settings.currency, midDay: S.settings.midDay });
@@ -441,6 +441,7 @@ const IC = {
   'chevron-right': '<path d="m9 18 6-6-6-6"/>',
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  minus: '<path d="M5 12h14"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
   'log-out': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
@@ -527,7 +528,7 @@ function entryRows(kind, name, list) {
   const rows = list.map(e => {
     if (kind === 'e' && editEntry && editEntry.id === e.id) return entryEditForm(name, e);
     const card = cardOfEntry(e), title = e.merchant ? merchantLabel(e) : (e.note || 'Entry');
-    const sub = [e.date ? shortDate(e.date) : '', card ? card.name : '', e.fixed ? 'Fixed' : '', e.merchant && e.note ? e.note : ''].filter(Boolean).map(esc).join(' · ');
+    const sub = [e.date ? shortDate(e.date) : '', card ? card.name : '', e.fixed ? 'Fixed' : '', kind === 'e' ? paidFromSavings(e.id) : '', e.merchant && e.note ? e.note : ''].filter(Boolean).map(esc).join(' · ');
     const grip = kind === 'e' ? `<button class="grip" data-grip="${e.id}" data-name="${esc(name)}" aria-label="Move ${esc(title)} to another category: drag, or press the up and down arrow keys">${ic('grip-vertical', 16)}</button>` : '';
     return `<div class="entry" data-entry="${e.id}">${grip}<span class="entry-t"><span>${esc(title)}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="entry-r"><span class="amt">${money(e.amt)}</span>
     ${kind === 'e' ? iconBtn('entry-edit', 'pencil', 'Edit expense', `data-name="${esc(name)}" data-id="${e.id}"`) : ''}${iconBtn('del', 'x', 'Delete entry', `data-kind="${kind}" data-name="${esc(name)}" data-id="${e.id}"`)}</span></div>`; }).join('');
@@ -591,7 +592,7 @@ function goalCard(g) {
   const title = ed ? `<input type="text" value="${esc(g.name)}" data-act="goal-name" data-id="${g.id}" aria-label="Goal name">`
     : `<div class="goal-id"><div class="goal-name">${esc(g.name)}</div><div class="goal-sub">${g.mode === 'amt' ? `Fixed ${money(Number(g.fixedAmt) || 0)} a month` : `${g.pct}% of income`}</div></div>`;
   return `<article class="goal ${g.done ? 'done' : ''}" data-hue="${hueOf(g)}">
-    <div class="goal-head">${title}<b class="goal-amt">${money(g.amount)}</b>
+    <div class="goal-head">${title}${ed ? `<button class="btn ghost sm danger" data-act="goal-del" data-id="${g.id}">Remove</button>` : `<b class="goal-amt">${money(g.amount)}</b>`}
       ${iconBtn('goal-edit', ed ? 'check' : 'pencil', ed ? 'Done editing' : 'Edit goal', `data-id="${g.id}"`)}</div>
     ${ed ? `<div class="seg goal-mode" role="group" aria-label="Target type"><button data-act="goal-mode" data-id="${g.id}" data-v="pct" aria-pressed="${g.mode !== 'amt'}">% of income</button><button data-act="goal-mode" data-id="${g.id}" data-v="amt" aria-pressed="${g.mode === 'amt'}">Fixed amount</button></div>
       <label class="target"><span>Monthly target</span>${g.mode === 'amt'
@@ -606,39 +607,12 @@ function goalCard(g) {
       <input type="number" min="0" step="0.01" inputmode="decimal" placeholder="Deposit amount" required aria-label="Deposit amount">
       <div class="inline"><select required aria-label="Account for this deposit">${acctOptions(g.account || '')}</select><button class="btn primary">Add</button><button type="button" class="btn ghost" data-act="dep-cancel" data-id="${g.id}">Cancel</button></div>
       ${g.remaining > 0 ? `<button type="button" class="btn ghost sm fill" data-act="dep-fill" data-left="${g.remaining}">Fill remaining ${money(g.remaining)}</button>` : ''}
-    </form>` : `<button class="btn ghost sm add-dep" data-act="dep-open" data-id="${g.id}">${ic('plus', 14)}Add deposit</button>${ed ? `<button class="btn ghost sm goal-rm" data-act="goal-del" data-id="${g.id}">Remove goal</button>` : ''}`}</div>
+    </form>` : `<button class="btn ghost sm add-dep" data-act="dep-open" data-id="${g.id}">${ic('plus', 14)}Add deposit</button>`}</div>
   </article>`;
 }
-/* ---------- Savings: totals over all months ---------- */
+/* ---------- Savings (the Total saved page is in savings.js) ---------- */
 let savView = 'month';
 function normGoals(goals) { let ch = false; (goals || []).forEach(g => { if (g.totalGoal === undefined && /home/i.test(g.name || '')) { g.totalGoal = 50000; ch = true; } }); return ch; }   // first home: 50k to start with, change it in the goal's edit mode
-function savingsTotals() {
-  const goals = new Map(), accts = new Map();
-  S.goals.forEach(g => goals.set(g.id, { id: g.id, name: g.name, saved: 0, total: Number(g.totalGoal) || 0 }));
-  const add = (map, k, v) => map.set(k, (map.get(k) || 0) + v);
-  for (const k of Object.keys(S.months).sort()) calc(k).plan.forEach(g => {
-    let r = goals.get(g.id); if (!r) goals.set(g.id, r = { id: g.id, name: g.name, saved: 0, total: 0 });
-    r.saved += g.moved;
-    const logged = g.deps.reduce((a, d) => { add(accts, d.account || 'No account', Number(d.amt) || 0); return a + (Number(d.amt) || 0); }, 0);
-    if (g.moved > logged + 0.005) add(accts, 'No account', g.moved - logged);   // months ticked off before deposits were logged
-  });
-  const list = [...goals.values()].filter(r => S.goals.some(g => g.id === r.id) || r.saved > 0);
-  const named = S.accounts.map(a => [a, accts.get(a) || 0]), extra = [...accts].filter(([a, v]) => !S.accounts.includes(a) && v);
-  return { goals: list, accounts: [...named, ...extra], all: list.reduce((a, r) => a + r.saved, 0) };
-}
-function totalsView() {
-  const t = savingsTotals();
-  const cards = t.goals.map(r => { const pct = r.total > 0 ? Math.min(100, r.saved / r.total * 100) : 0, done = r.total > 0 && r.saved >= r.total;
-    return `<article class="goal ${done ? 'done' : ''}" data-hue="${hueOf(r)}"><div class="goal-head"><div class="goal-id"><div class="goal-name">${esc(r.name)}</div>
-      <div class="goal-sub">${r.total > 0 ? `Goal ${money(r.total)}` : 'No overall goal set'}</div></div><b class="goal-amt">${money(r.saved)}</b></div>
-      ${r.total > 0 ? `<div class="prog"><div class="track"><i style="width:${pct}%"></i></div><div class="prog-l"><span><b>${Math.round(pct * 10) / 10}%</b> of the goal</span><span class="${done ? 'ok' : ''}">${done ? 'Goal reached' : `${money(r.total - r.saved)} to go`}</span></div></div>` : ''}</article>`; }).join('');
-  return `<section class="hero"><div class="label">Saved so far</div><div class="big">${money(t.all)}</div><div class="sub">Across all months, every goal</div></section>
-  <div class="sec-head"><h2>By goal</h2></div>
-  <div class="bento">${cards || '<div class="group empty span-all">No goals yet.</div>'}</div>
-  <div class="sec-head"><h2>By account</h2></div>
-  <section class="group">${t.accounts.length ? t.accounts.map(([a, v]) => `<div class="line"><span>${esc(a)}</span><b class="num-md">${money(v)}</b></div>`).join('') : '<div class="empty">No accounts yet. Add them in Settings.</div>'}</section>
-  <p class="note">Set an overall goal on a goal's card: tap the pencil on the This month page.</p>`;
-}
 const savSeg = () => `<div class="seg sav-seg" role="group" aria-label="Savings view">${[['month', 'This month'], ['total', 'Total saved']].map(([v, l]) => `<button data-act="sav-view" data-v="${v}" aria-pressed="${savView === v}">${l}</button>`).join('')}</div>`;
 function viewSavings() {
   if (savView === 'total') return `<header class="monthnav plain"><h1>Savings</h1></header>${savSeg()}${totalsView()}`;
@@ -661,8 +635,8 @@ function viewSavings() {
 }
 function viewHistory() {
   const keys = Object.keys(S.months).filter(k => !isPristine(S.months[k])).sort().reverse();
-  let totalSaved = 0, totalBal = 0;
-  const rows = keys.map(k => { const c = calc(k); totalSaved += c.saved; totalBal += c.balance;
+  let totalBal = 0; const totalSaved = savingsTotals().all;
+  const rows = keys.map(k => { const c = calc(k); totalBal += c.balance;
     return `<button class="ledger" data-act="goto" data-key="${k}"><span class="name">${monthName(k)}</span><span>${money(c.income)}</span><span>${money(c.expenses)}</span>
       <span class="${tone(c.balance)}">${money(c.balance)}</span><span>${money(c.saved)}</span></button>`; }).join('');
   return `<header class="monthnav plain"><h1>History</h1></header>
@@ -855,7 +829,7 @@ document.addEventListener('click', e => {
     case 'toast-undo': { const u = toastUndo; hideToast(); if (u) u(); break; }
     case 'goal-del': { const id = t.dataset.id, n = ((m.deposits || {})[id] || []).length;
       if (n && !confirm(`This goal has ${n} deposit${n === 1 ? '' : 's'} logged this month. Remove it anyway?`)) return;
-      editing.delete(id); addingDep.delete(id); m.plan = m.plan.filter(g => g.id !== id); if (m.deposits) delete m.deposits[id]; S.goals = S.goals.filter(g => g.id !== id); save(); break; }
+      editing.delete(id); addingDep.delete(id); m.plan = m.plan.filter(g => g.id !== id); if (m.deposits) delete m.deposits[id]; if (m.spends) delete m.spends[id]; S.goals = S.goals.filter(g => g.id !== id); save(); break; }
     case 'goal-modal-open': openGoalDialog(); return;
     case 'goal-modal-close': closeGoalDialog(); return;
     case 'goal-mode': { const g = findGoal(t.dataset.id); if (g) { g.mode = t.dataset.v === 'amt' ? 'amt' : 'pct'; syncTemplate(g); save(); } break; }
@@ -999,7 +973,9 @@ document.addEventListener('change', e => {
       if (nv && nv !== old && !S.accounts.includes(nv)) { S.accounts[i] = nv;
         S.goals.forEach(g => { if (g.account === old) g.account = nv; });
         Object.values(S.months).forEach(mo => { (mo.plan || []).forEach(g => { if (g.account === old) g.account = nv; });
-          Object.values(mo.deposits || {}).forEach(l => l.forEach(d => { if (d.account === old) d.account = nv; })); }); } break; }
+          Object.values(mo.deposits || {}).forEach(l => l.forEach(d => { if (d.account === old) d.account = nv; }));
+          Object.values(mo.spends || {}).forEach(l => l.forEach(d => { if (d.account === old) d.account = nv; }));
+          (mo.transfers || []).forEach(x => { if (x.from === old) x.from = nv; if (x.to === old) x.to = nv; }); }); } break; }
     case 'cat-name': S.categories[i].name = t.value.trim() || S.categories[i].name; break;
     case 'fx-name': { const f = S.categories[i].fixedItems[+t.dataset.j]; if (f) f.name = t.value.trim() || f.name; break; }
     case 'fx-amt': { const f = S.categories[i].fixedItems[+t.dataset.j]; if (f) f.amt = Math.max(0, parseFloat(t.value) || 0); break; }
@@ -1068,9 +1044,27 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- boot ---------- */
+/* A phone can keep the app open for days, still running the version it started with. When it comes back to the front,
+   compare the published files with the ones seen at start and reload if they changed (never while something is being typed). */
+let builtFrom = null;
+async function publishedVersion() {
+  const tags = await Promise.all(['index.html', 'app.js', 'savings.js', 'tags.js', 'ai.js', 'cats.js', 'styles.css'].map(async f => {
+    const r = await fetch(f, { method: 'HEAD', cache: 'no-store' }); if (!r.ok) throw new Error('offline'); return (r.headers.get('etag') || r.headers.get('last-modified') || '').replace(/^W\//, ''); }));
+  return tags.every(Boolean) ? tags.join() : null;
+}
+async function checkForUpdate() {
+  try {
+    const v = await publishedVersion(); if (!v) return;
+    if (!builtFrom) { builtFrom = v; return; }
+    const a = document.activeElement, busy = document.querySelector('dialog[open], .editing, .depform') || editing.size || drag || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || ai.files.length;
+    if (v !== builtFrom && !busy) location.reload();
+  } catch (e) { /* offline: try again next time */ }
+}
+if (location.protocol !== 'file:') checkForUpdate();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return;
+  checkForUpdate();
   if (cloud.on) await syncAll();
   softRender(); maybeNotify();
 });

@@ -1,5 +1,5 @@
-const CACHE = 'saving-planner-v5';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './tags.js', './ai.js', './cats.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './config.js', './vendor/supabase.js'];
+const CACHE = 'saving-planner-v6';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './tags.js', './ai.js', './cats.js', './savings.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './config.js', './vendor/supabase.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
