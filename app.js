@@ -549,14 +549,15 @@ function section(kind, names, m, label) {
       <span class="amt ${v ? '' : 'zero'}">${money(v)}</span><span class="chev ${isOpen ? 'open' : ''}">${ic('chevron-down', 14)}</span></button>${isOpen ? entryRows(kind, n, list) : ''}`;
   }).join('') + '</div>';
 }
-// the month's top card: what can still be spent out of the most the month allows (45% of income), rent included
+// the month's top card: what can still be spent out of the most the month allows (45% of income); rent counts, expenses paid from savings do not
 const SPEND_CAP_PCT = 45;
 function spendCard(c) {
-  const spent = round2(c.expenses), cap = round2(c.income * SPEND_CAP_PCT / 100), left = round2(cap - spent), over = cap > 0 && left < 0;
+  const fromSav = savingsCovered(cur), spent = round2(c.expenses - fromSav), cap = round2(c.income * SPEND_CAP_PCT / 100), left = round2(cap - spent), over = cap > 0 && left < 0;
   const pct = cap > 0 ? Math.min(100, Math.max(0, spent / cap * 100)) : 0;
   return `<section class="hero spendcap"><div class="label">${over ? 'Over the limit' : 'Left to spend'}</div>
     <div class="big ${over ? 'neg' : ''}">${money(cap > 0 ? Math.abs(left) : 0)}</div>
-    <div class="sub">${cap > 0 ? `${money(spent)} spent of ${money(cap)} (${SPEND_CAP_PCT}% of income)` : `Add income to see your ${SPEND_CAP_PCT}% limit`}</div>
+    <div class="sub">${cap > 0 ? `${money(spent)} spent of ${money(cap)} (${SPEND_CAP_PCT}% of income)` : `Add income to see your ${SPEND_CAP_PCT}% limit`}</div>${fromSav ? `
+    <div class="sub">${money(fromSav)} paid from savings, not counted</div>` : ''}
     ${cap > 0 ? `<div class="capbar${over ? ' over' : ''}" role="img" aria-label="${Math.round(spent / cap * 100)}% of the limit used"><i style="width:${pct}%"></i></div>` : ''}
     <div class="stats two">${stat('Income', money(c.income))}${stat('Expenses', money(c.expenses))}</div></section>`;
 }

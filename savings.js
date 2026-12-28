@@ -20,6 +20,11 @@ const goalNameOf = id => { const g = S.goals.find(x => x.id === id) || Object.va
 // shown under an expense on the Month page when savings paid for it
 function paidFromSavings(expId) { const n = [...new Set(allSpends().filter(s => s.exp === expId).map(s => goalNameOf(s.goal)))]; return n.length ? `From ${n.join(' and ')}` : ''; }
 
+// how much of a month's expenses savings paid for (never more than the expense itself)
+function savingsCovered(k) {
+  const paid = new Map(); allSpends().forEach(s => { if (s.exp) paid.set(s.exp, (paid.get(s.exp) || 0) + (Number(s.amt) || 0)); });
+  return round2(Object.values((S.months[k] || {}).expenses || {}).flat().reduce((a, e) => a + Math.max(0, Math.min(Number(e.amt) || 0, paid.get(e.id) || 0)), 0));
+}
 function savingsTotals() {
   const goals = new Map(), accts = new Map();
   const row = (id, name) => { let r = goals.get(id); if (!r) goals.set(id, r = { id, name, saved: 0, spent: 0, total: 0, accts: new Map() }); return r; };
