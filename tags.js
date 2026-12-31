@@ -109,7 +109,7 @@ function tagRow(kind, g) {
   const name = editing
     ? `<input type="text" class="tag-input" value="${esc(g.name)}" maxlength="60" data-act="tag-rename" data-kind="${kind}" data-id="${esc(g.id)}" aria-label="Tag name">`
     : `<button class="tag-main" data-act="tag-toggle" data-key="${esc(key)}" aria-expanded="${open}"><span class="tag-name">${esc(g.name)}</span><small>${sub}</small></button>`;
-  return `<div class="tagrow">${name}<b class="amt ${g.total ? '' : 'zero'}">${money(g.total)}</b>${iconBtn('tag-edit', editing ? 'check' : 'pencil', editing ? 'Save name' : 'Rename tag', `data-key="${esc(key)}"`)}</div>${open && !editing && g.items.length ? tagDetail(g.items) : ''}`;
+  return `<div class="tagrow">${kind === 'c' ? badge(ic('credit-card', 18), '', 'flat') : tagGroup === 'amt' ? catBadge(g.cat) : ''}${name}<b class="amt ${g.total ? '' : 'zero'}">${money(g.total)}</b>${iconBtn('tag-edit', editing ? 'check' : 'pencil', editing ? 'Save name' : 'Rename tag', `data-key="${esc(key)}"`)}</div>${open && !editing && g.items.length ? tagDetail(g.items) : ''}`;
 }
 
 /* tags that look like the same shop but were not merged automatically (a typo, a longer name): offered one tap at a time */
@@ -137,7 +137,7 @@ function viewTags() {
   if (!t.merchants.length) merchants = '<div class="empty">No merchants yet. Import a statement with AI in Settings and the merchants appear here.</div>';
   else if (tagGroup === 'cat') {
     const secs = new Map(); t.merchants.forEach(g => { let s = secs.get(g.cat); if (!s) secs.set(g.cat, s = { cat: g.cat, total: 0, list: [] }); s.total += g.total; s.list.push(g); });
-    merchants = [...secs.values()].sort((a, b) => b.total - a.total).map(s => `<div class="tag-cat"><span>${esc(s.cat)}</span><span>${money(r2(s.total))}</span></div>${s.list.map(g => tagRow('m', g)).join('')}`).join('');
+    merchants = [...secs.values()].sort((a, b) => b.total - a.total).map(s => `<div class="tag-cat">${catBadge(s.cat, 'sm')}<span>${esc(s.cat)}</span><span>${money(r2(s.total))}</span></div>${s.list.map(g => tagRow('m', g)).join('')}`).join('');
   } else merchants = t.merchants.map(g => tagRow('m', g)).join('');
   const sug = tagSuggestions(t.merchants);
   const sugHtml = sug.length ? `<div class="group sugs"><div class="card-title">Possible duplicates</div>${sug.map(([a, b]) => `<div class="line sug"><span class="sug-n">${esc(a.name)} <i>=</i> ${esc(b.name)}</span><button class="btn sm" data-act="tag-merge" data-a="${esc(a.id)}" data-b="${esc(b.id)}">Merge</button></div>`).join('')}</div>` : '';

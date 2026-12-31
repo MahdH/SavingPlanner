@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Saving Planner</title>
-  <meta name="theme-color" id="themecolor" content="#f6f5f4">
+  <meta name="theme-color" id="themecolor" content="#f1f2f4">
   <script>
     /* apply the saved theme before first paint (Light unless changed in Settings) */
     (function () {
@@ -12,7 +12,7 @@
       try { var s = JSON.parse(localStorage.getItem('savingplanner.v1')); if (s && s.settings && s.settings.theme) t = s.settings.theme; } catch (e) {}
       var dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
       var r = document.documentElement; r.dataset.theme = t; r.style.colorScheme = t === 'auto' ? 'light dark' : t;
-      document.getElementById('themecolor').content = dark ? '#111113' : '#f6f5f4';
+      document.getElementById('themecolor').content = dark ? '#111214' : '#f1f2f4';
     })();
   </script>
   <link rel="manifest" href="manifest.webmanifest">
@@ -22,6 +22,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Saving Planner">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="preload" href="fonts/urbanist-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>

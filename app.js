@@ -70,7 +70,7 @@ function applyTheme() {
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   const root = document.documentElement;
   root.dataset.theme = t; root.style.colorScheme = t === 'auto' ? 'light dark' : t;
-  const m = document.getElementById('themecolor'); if (m) m.content = dark ? '#111113' : '#f6f5f4';
+  const m = document.getElementById('themecolor'); if (m) m.content = dark ? '#111214' : '#f1f2f4';
 }
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old browsers */ }
 
@@ -455,18 +455,52 @@ const IC = {
   'circle-check': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
   'file-text': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  'shopping-cart': '<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"/><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"/><circle cx="18" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>',
+  'utensils': '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/>',
+  'car': '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  'clapperboard': '<path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/>',
+  'shirt': '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23"/>',
+  'sofa': '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M4 18v2"/><path d="M20 18v2"/><path d="M12 4v9"/>',
+  'plane': '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2"/>',
+  'house': '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  'shapes': '<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>',
+  'briefcase': '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  'piggy-bank': '<path d="M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z"/><path d="M16 10h.01"/><path d="M2 8v1a2 2 0 0 0 2 2h1"/>',
+  'shield': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  'credit-card': '<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/><path d="M6 14h2"/>',
+  'tag': '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+  'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  'arrow-down': '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  'heart': '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/>',
+  'graduation-cap': '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  'target': '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  'wallet': '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  'stethoscope': '<path d="M11 2v2"/><path d="M5 2v2"/><path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/><path d="M8 15a6 6 0 0 0 12 0v-3"/><circle cx="20" cy="10" r="2"/>',
+  'gift': '<path d="M12 7v14"/><path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8"/><path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5"/><rect x="3" y="7" width="18" height="4" rx="1"/>',
   'grip-vertical': '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
 const ic = (n, s = 16) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
-const HUES = ['#3b82f6', '#16a34a', '#d97706', '#db2777', '#7c3aed', '#ea580c', '#0891b2'];
-function avatar(name, i) {
-  return `<span class="avatar" style="--c:${HUES[i % HUES.length]}">${esc(String(name).trim().charAt(0).toUpperCase() || '?')}</span>`;
-}
+const slot = i => `var(--c${i >= 0 && i < 8 ? i : 'x'})`;   // the category colours in styles.css; a ninth and later item is gray
+const badge = (inner, c, cls = '') => `<span class="avatar ${cls}" ${c ? `style="--c:${c}"` : ''} aria-hidden="true">${inner}</span>`;
+const avatar = (name, i) => badge(esc(String(name).trim().charAt(0).toUpperCase() || '?'), slot(i));
+const ICON_FOR = [[/grocer|supermarket|food shop/i, 'shopping-cart'], [/eat|restaurant|dining|food|coffee|cafe|lunch/i, 'utensils'], [/transport|\bcars?\b|gas|fuel|transit|parking|uber|vehicle/i, 'car'], [/entertain|movie|\bfun\b|game|subscri|stream/i, 'clapperboard'],
+  [/cloth|fashion|shoe/i, 'shirt'], [/applian|furnit|decor/i, 'sofa'], [/trip|travel|vacation|flight|holiday/i, 'plane'], [/rent|home|house|mortgage|condo|down payment/i, 'house'], [/health|medic|dent|pharm|doctor/i, 'stethoscope'], [/gift|donat|charity/i, 'gift'],
+  [/school|educat|\bresp\b|tuition|course/i, 'graduation-cap'], [/business|work|office/i, 'briefcase'], [/emergency|insur|rainy/i, 'shield'], [/wedding|baby|kids?\b|child/i, 'heart']];
+const iconFor = (name, other) => (ICON_FOR.find(([re]) => re.test(name)) || [0, other])[1];
+const catSlot = name => slot(S.categories.findIndex(c => c.name === name));
+const catBadge = (name, cls = '') => badge(ic(iconFor(name, 'shapes'), cls === 'sm' ? 14 : 18), catSlot(name), cls);
+const goalBadge = name => badge(ic(iconFor(name, 'target'), 18), 'rgb(var(--ink))');
 const tone = n => (n < 0 ? 'neg' : '');
 const iconBtn = (act, icon, label, attrs = '') => `<button class="icon-btn" data-act="${act}" ${attrs} aria-label="${label}">${ic(icon)}</button>`;
 const monthNav = title => `<header class="monthnav">${iconBtn('prev', 'chevron-left', 'Previous month')}<h1>${title}</h1>${iconBtn('next', 'chevron-right', 'Next month')}</header>`;   // arrows sit next to the month name, easy to reach
-const stat = (label, value, extra = '') => `<div class="stat"><div class="label">${label}</div><div class="num ${extra}">${value}</div></div>`;
+const stat = (label, value, extra = '', mark = '') => `<div class="stat ${mark ? 'has-badge' : ''}">${mark}<div><div class="label">${label}</div><div class="num ${extra}">${value}</div></div></div>`;
+// change against the month before, shown only once a month is over (a half-finished month always looks lower)
+function trend(field, goodUp) {
+  const p = shiftKey(cur, -1); if (cur >= keyOf(new Date()) || !S.months[p] || isPristine(S.months[p])) return '';
+  const was = calc(p)[field], now = calc(cur)[field], pct = was > 0 ? Math.round((now - was) / was * 100) : 0; if (!pct) return '';
+  return `<span class="trend ${pct > 0 === goodUp ? '' : 'bad'}" title="Compared with ${monthName(p)}">${ic(pct > 0 ? 'arrow-up' : 'arrow-down', 11)}${Math.abs(pct)}%</span>`;
+}
 
 /* ---------- screens before sign-in ---------- */
 function cardScreen(title, body) {
@@ -542,13 +576,58 @@ function section(kind, names, m, label) {
   const all = [...new Set([...names.map(n => n.name || n), ...Object.keys(data)])];
   const fixed = new Set(S.categories.filter(c => c.fixed).map(c => c.name));
   const total = all.reduce((a, n) => a + sum(data[n] || []), 0);
-  return `<div class="sec-head"><h2>${label}</h2>${kind === 'e' ? '<button class="btn sm cc-btn" data-act="cc-open">Check categories</button>' : ''}<span class="muted num-sm">${money(total)}</span></div><div class="group">` + all.map(n => {
+  return `<div class="sec-head ${kind === 'e' ? 'mid' : ''}"><h2>${label}</h2>${kind === 'e' ? '<button class="btn sm cc-btn" data-act="cc-open">Check categories</button>' : ''}<span class="muted num-sm">${money(total)}</span></div>${kind === 'e' ? ringCard(all.map(n => [n, sum(data[n] || [])])) : ''}<div class="group">` + all.map(n => {
     const list = data[n] || [], isOpen = open.has(`${kind}:${n}`), v = sum(list);
     return `<button class="row" data-act="toggle" data-key="${kind}:${esc(n)}" aria-expanded="${isOpen}">
-      ${kind === 'i' ? avatar(n, Math.max(0, S.sources.indexOf(n))) : ''}<span class="name">${esc(n)}${kind === 'e' && (fixed.has(n) || list.some(e => e.fixed)) ? '<span class="badge">Fixed</span>' : ''}</span>
+      ${kind === 'i' ? avatar(n, Math.max(0, S.sources.indexOf(n))) : catBadge(n)}<span class="name">${esc(n)}${kind === 'e' && (fixed.has(n) || list.some(e => e.fixed)) ? '<span class="badge">Fixed</span>' : ''}</span>
       <span class="amt ${v ? '' : 'zero'}">${money(v)}</span><span class="chev ${isOpen ? 'open' : ''}">${ic('chevron-down', 14)}</span></button>${isOpen ? entryRows(kind, n, list) : ''}`;
   }).join('') + '</div>';
 }
+/* ---------- charts ---------- */
+// where the month's money went: a ring in the category colours, small categories folded into one gray slice
+let ringData = [], ringTotal = 0;
+function ringCard(cats) {
+  const pos = cats.filter(([, v]) => v > 0), total = pos.reduce((a, [, v]) => a + v, 0); if (pos.length < 2) return '';
+  const big = pos.filter(([n, v]) => v / total >= 0.05 && catSlot(n) !== slot(-1)), rest = pos.filter(x => !big.includes(x)), restV = round2(rest.reduce((a, [, v]) => a + v, 0));
+  ringData = big.map(([n, v]) => ({ n, v, c: catSlot(n) })); if (restV > 0) ringData.push({ n: rest.length === 1 ? rest[0][0] : `${rest.length} smaller ones`, v: restV, c: slot(-1) });
+  ringTotal = total; const pct = v => { const p = v / total * 100; return p < 1 ? '<1%' : Math.round(p) + '%'; };
+  let at = 0; const CAP = 3.4, GAP = 1.4, one = ringData.length === 1;   // round ends stick out by CAP, so each arc is drawn shorter by that and a gap
+  const arcs = ringData.map((s, i) => { const share = s.v / total * 100, len = one ? 100 : Math.max(0.01, share - CAP - GAP), from = at + (share - len) / 2, a0 = at; at += share; s.p = pct(s.v);
+    return [`<circle class="seg-arc" data-i="${i}" cx="50" cy="50" r="42" pathLength="100" stroke="${s.c}" stroke-dasharray="${len} ${100 - len}" stroke-dashoffset="${-from}" style="stroke:${s.c}"/>`, `<circle class="hit" data-seg="${i}" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${share} ${100 - share}" stroke-dashoffset="${-a0}"/>`]; });
+  const top = ringData.slice().sort((x, y) => y.v - x.v).slice(0, 4);
+  return `<section class="group ringcard"><div class="ring" role="img" aria-label="${esc(ringData.map(s => `${s.n} ${s.p}`).join(', '))}"><svg viewBox="0 0 100 100">${arcs.map(x => x[0]).join('')}${arcs.map(x => x[1]).join('')}</svg><div class="ring-mid"><b>${money(total)}</b><span>spent</span></div></div>
+    <div class="legend">${top.map(s => `<div class="lg-row"><div class="lg-t"><span>${esc(s.n)}</span><b>${s.p}</b></div><div class="lg-bar"><i style="--c:${s.c};width:${s.v / total * 100}%"></i></div></div>`).join('')}</div></section>`;
+}
+function ringPick(i) {   // null: back to the total
+  const r = document.querySelector('.ring'); if (!r) return; const s = ringData[i];
+  r.classList.toggle('sel', !!s); r.querySelectorAll('.seg-arc').forEach(c => c.classList.toggle('on', !!s && c.dataset.i === String(i)));
+  r.querySelector('b').textContent = money(s ? s.v : ringTotal); r.querySelector('.ring-mid span').textContent = s ? `${s.n}, ${s.p}` : 'spent';
+}
+document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') { const h = e.target.closest && e.target.closest('[data-seg]'); if (h) ringPick(+h.dataset.seg); else if (document.querySelector('.ring.sel')) ringPick(null); } });
+document.addEventListener('click', e => { const h = e.target.closest && e.target.closest('[data-seg]'); if (h) ringPick(+h.dataset.seg); else if (document.querySelector('.ring.sel')) ringPick(null); });
+
+// income and spending over the last six months; tap a month to read it
+let trendKeys = [], trendMax = 0;
+function trendCard(keys) {   // keys: months with data, newest first
+  if (keys.length < 2) return '';
+  trendKeys = []; for (let k = keys[0]; trendKeys.length < 6 && k >= keys[keys.length - 1]; k = shiftKey(k, -1)) trendKeys.unshift(k);
+  const cs = trendKeys.map(calc), raw = Math.max(1, ...cs.flatMap(c => [c.income, c.expenses])), step = 10 ** Math.floor(Math.log10(raw)); trendMax = [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(x => x * step).find(x => x >= raw);
+  const path = f => cs.map((c, i) => { const [x, y] = trendXY(i, c[f]); if (!i) return `M${x} ${y}`; const [px, py] = trendXY(i - 1, cs[i - 1][f]), mx = (px + x) / 2; return `C${mx} ${py} ${mx} ${y} ${x} ${y}`; }).join('');
+  return `<section class="group trendcard" aria-label="Income and spending by month"><div class="tl-chips"></div><div class="tl-plot"><span class="tl-max">${money(trendMax)}</span><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${path('income')}" style="stroke:${slot(0)}"/><path d="${path('expenses')}" style="stroke:${slot(1)}"/></svg>
+    <span class="tl-cross"></span><span class="tl-dot" style="--c:${slot(0)}"></span><span class="tl-dot" style="--c:${slot(1)}"></span></div>
+    <div class="tl-x">${trendKeys.map((k, i) => `<button data-tl="${i}" aria-label="${monthName(k)}">${parseKey(k).toLocaleString(undefined, { month: 'short' })}</button>`).join('')}</div></section>`;
+}
+const trendXY = (i, v) => [(i + 0.5) / trendKeys.length * 100, 100 - 6 - Math.max(0, v) / trendMax * 80];
+function trendPick(i) {
+  const el = document.querySelector('.trendcard'); if (!el) return; const c = calc(trendKeys[i]), [x, y] = trendXY(i, c.income), y2 = trendXY(i, c.expenses)[1], dots = el.querySelectorAll('.tl-dot');
+  el.querySelector('.tl-cross').style.left = x + '%'; dots[0].style.left = dots[1].style.left = x + '%'; dots[0].style.top = y + '%'; dots[1].style.top = y2 + '%';
+  el.querySelectorAll('[data-tl]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tl === String(i)));
+  el.querySelector('.tl-chips').innerHTML = [['Income', c.income, 0], [trendKeys[i] === keyOf(new Date()) ? 'Spent so far' : 'Spent', c.expenses, 1]].map(([l, v, s]) => `<span class="tl-chip"><i style="--c:${slot(s)}"></i>${l} <b>${money(v)}</b></span>`).join('');
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-tl]'); if (b) trendPick(+b.dataset.tl); });
+document.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.tl) trendPick(+e.target.dataset.tl); });
+document.addEventListener('pointermove', e => { const p = e.target.closest && e.target.closest('.tl-plot'); if (!p) return; const r = p.getBoundingClientRect(); trendPick(Math.max(0, Math.min(trendKeys.length - 1, Math.floor((e.clientX - r.left) / r.width * trendKeys.length)))); });
+
 // the month's top card: what can still be spent out of the most the month allows (45% of income); rent counts, expenses paid from savings do not
 const SPEND_CAP_PCT = 45;
 function spendCard(c) {
@@ -559,7 +638,7 @@ function spendCard(c) {
     <div class="sub">${cap > 0 ? `${money(spent)} spent of ${money(cap)} (${SPEND_CAP_PCT}% of income)` : `Add income to see your ${SPEND_CAP_PCT}% limit`}</div>${fromSav ? `
     <div class="sub">${money(fromSav)} paid from savings, not counted</div>` : ''}
     ${cap > 0 ? `<div class="capbar${over ? ' over' : ''}" role="img" aria-label="${Math.round(spent / cap * 100)}% of the limit used"><i style="width:${pct}%"></i></div>` : ''}
-    <div class="stats two">${stat('Income', money(c.income))}${stat('Expenses', money(c.expenses))}</div></section>`;
+    <div class="stats two">${stat('Income', money(c.income) + trend('income', true), '', badge(ic('arrow-down', 18), slot(0)))}${stat('Expenses', money(c.expenses) + trend('expenses', false), '', badge(ic('arrow-up', 18), slot(1)))}</div></section>`;
 }
 function viewMonth() {
   const m = ensureMonth(cur), c = calc(cur);
@@ -591,7 +670,7 @@ function goalCard(g) {
   const deps = g.deps.map(d => `<div class="dep"><span class="dep-main"><b>${esc(d.account || 'No account')}</b>${d.date ? `<small>${shortDate(d.date)}</small>` : ''}</span>
     <span class="amt">${money(d.amt)}</span>${ed ? iconBtn('dep-del', 'x', 'Delete deposit', `data-goal="${g.id}" data-id="${d.id}"`) : ''}</div>`).join('');
   const title = ed ? `<input type="text" value="${esc(g.name)}" data-act="goal-name" data-id="${g.id}" aria-label="Goal name">`
-    : `<div class="goal-id"><div class="goal-name">${esc(g.name)}</div><div class="goal-sub">${g.mode === 'amt' ? `Fixed ${money(Number(g.fixedAmt) || 0)} a month` : `${g.pct}% of income`}</div></div>`;
+    : `${goalBadge(g.name)}<div class="goal-id"><div class="goal-name">${esc(g.name)}</div><div class="goal-sub">${g.mode === 'amt' ? `Fixed ${money(Number(g.fixedAmt) || 0)} a month` : `${g.pct}% of income`}</div></div>`;
   return `<article class="goal ${g.done ? 'done' : ''}" data-hue="${hueOf(g)}">
     <div class="goal-head">${title}${ed ? `<button class="btn ghost sm danger" data-act="goal-del" data-id="${g.id}">Remove</button>` : `<b class="goal-amt">${money(g.amount)}</b>`}
       ${iconBtn('goal-edit', ed ? 'check' : 'pencil', ed ? 'Done editing' : 'Edit goal', `data-id="${g.id}"`)}</div>
@@ -643,22 +722,23 @@ function viewHistory() {
   return `<header class="monthnav plain"><h1>History</h1></header>
   <section class="hero"><div class="label">Total saved</div><div class="big">${money(totalSaved)}</div>
     <div class="sub">Cumulative balance ${money(totalBal)}</div></section>
+  ${keys.length > 1 ? '<div class="sec-head"><h2>Income and spending</h2></div>' : ''}${trendCard(keys)}
   <div class="sec-head"><h2>Month by month</h2></div>
   <div class="group"><div class="ledger-scroll"><div class="ledger head"><span>Month</span><span>Income</span><span>Spent</span><span>Balance</span><span>Saved</span></div>
   ${rows || '<div class="empty">No months yet.</div>'}</div></div>
   <p class="note">Tap a month to open it. Bring in old sheet data under Settings, Import.</p>`;
 }
 function viewSettings() {
-  const cats = S.categories.map((c, i) => `<div class="catblock"><div class="line edit"><input type="text" value="${esc(c.name)}" data-act="cat-name" data-i="${i}" aria-label="Category name">
+  const cats = S.categories.map((c, i) => `<div class="catblock"><div class="line edit">${catBadge(c.name)}<input type="text" value="${esc(c.name)}" data-act="cat-name" data-i="${i}" aria-label="Category name">
     ${iconBtn('cat-del', 'x', 'Remove category', `data-i="${i}"`)}</div>
     ${(c.fixedItems || []).map((f, j) => `<div class="line edit fx"><input type="text" value="${esc(f.name)}" data-act="fx-name" data-i="${i}" data-j="${j}" maxlength="60" aria-label="Fixed expense name"><input type="number" min="0" step="0.01" inputmode="decimal" class="narrow" value="${Number(f.amt) || ''}" data-act="fx-amt" data-i="${i}" data-j="${j}" aria-label="Fixed expense amount">
       ${iconBtn('fx-del', 'x', 'Remove fixed expense', `data-i="${i}" data-j="${j}"`)}</div>`).join('')}
     <form class="addfx" data-act="fx-add" data-i="${i}"><input type="text" placeholder="Fixed expense" maxlength="60" required aria-label="New fixed expense name"><input type="number" min="0" step="0.01" inputmode="decimal" class="narrow" placeholder="Amount" required aria-label="New fixed expense amount"><button class="btn sm">${ic('plus', 14)}Add</button></form></div>`).join('');
   const srcs = S.sources.map((s, i) => `<div class="line edit">${avatar(s, i)}<input type="text" value="${esc(s)}" data-act="src-name" data-i="${i}" aria-label="Name">
     ${iconBtn('src-del', 'x', 'Remove source', `data-i="${i}"`)}</div>`).join('');
-  const accs = S.accounts.map((a, i) => `<div class="line edit"><input type="text" value="${esc(a)}" data-act="acc-name" data-i="${i}" aria-label="Account name">
+  const accs = S.accounts.map((a, i) => `<div class="line edit">${badge(ic('piggy-bank', 18), '', 'flat')}<input type="text" value="${esc(a)}" data-act="acc-name" data-i="${i}" aria-label="Account name">
     ${iconBtn('acc-del', 'x', 'Remove account', `data-i="${i}"`)}</div>`).join('');
-  const cardsHtml = S.cards.map((c, i) => `<div class="line edit"><input type="text" value="${esc(c.name)}" data-act="card-name" data-i="${i}" maxlength="40" aria-label="Card name">${c.last4 ? `<span class="muted last4">••${esc(c.last4)}</span>` : ''}
+  const cardsHtml = S.cards.map((c, i) => `<div class="line edit">${badge(ic('credit-card', 18), '', 'flat')}<input type="text" value="${esc(c.name)}" data-act="card-name" data-i="${i}" maxlength="40" aria-label="Card name">${c.last4 ? `<span class="muted last4">••${esc(c.last4)}</span>` : ''}
     ${iconBtn('card-del', 'x', 'Remove card', `data-i="${i}"`)}</div>`).join('');
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   return `<header class="monthnav plain"><h1>Settings</h1></header>
@@ -702,7 +782,7 @@ function render() {
   $app.classList.toggle('wide', screen === 'app' && tab === 'savings');
   document.getElementById('tabs').hidden = screen !== 'app';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  tintCards();
+  tintCards(); if (screen === 'app' && tab === 'history') trendPick(trendKeys.length - 1);
   renderNetBar();
   fillMerchantList();
   if (focusAfterRender) { const el = document.querySelector(focusAfterRender); focusAfterRender = null; if (el) el.focus(); }
@@ -1027,7 +1107,7 @@ document.addEventListener('pointermove', e => {
     drag.active = true; const r = drag.row.getBoundingClientRect();
     drag.ghost = drag.row.cloneNode(true); drag.ghost.classList.add('ghost'); drag.ghost.style.width = r.width + 'px'; drag.ghost.style.left = r.left + 'px'; drag.off = drag.y0 - r.top;
     document.body.appendChild(drag.ghost); drag.row.classList.add('dragging-row'); document.body.classList.add('dragging');
-    const tick = () => { if (!drag) return; const y = drag.y, bar = document.getElementById('tabs'), floor = bar ? bar.getBoundingClientRect().top : innerHeight; if (y < 80) scrollBy(0, -14); else if (y > floor - 70) scrollBy(0, 14); drag.raf = requestAnimationFrame(tick); }; drag.raf = requestAnimationFrame(tick);
+    const tick = () => { if (!drag) return; const y = drag.y, bar = document.getElementById('tabs'), b = bar ? bar.getBoundingClientRect() : null, low = b && b.top > innerHeight / 2, floor = low ? b.top : innerHeight, roof = b && !low ? b.bottom + 20 : 80; if (y < roof) scrollBy(0, -14); else if (y > floor - 70) scrollBy(0, 14); drag.raf = requestAnimationFrame(tick); }; drag.raf = requestAnimationFrame(tick);
   }
   e.preventDefault(); drag.ghost.style.top = (drag.y - drag.off) + 'px';
   const t = dropTarget(drag.x, drag.y); drag.target = t && t !== drag.from ? t : null;

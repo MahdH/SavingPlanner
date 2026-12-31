@@ -70,7 +70,7 @@ function totalsView() {
   const t = savingsTotals(), spends = allSpends().sort(byNewest), moves = allTransfers().sort(byNewest), spent = round2(t.goals.reduce((a, r) => a + r.spent, 0));
   const cards = t.goals.map(r => { const pct = r.total > 0 ? Math.max(0, Math.min(100, r.left / r.total * 100)) : 0, done = r.total > 0 && r.left >= r.total;
     const log = spends.filter(s => s.goal === r.id).map(s => `<button class="dep dep-btn" data-sv="spend" data-goal="${esc(s.goal)}" data-id="${esc(s.id)}" data-k="${s.k}" aria-label="Edit: ${esc(spendName(s))}, ${money(s.amt)}"><span class="dep-main"><b>${esc(spendName(s))}</b><small>${esc([isoShort(s.date), acctLabel(s.account)].filter(Boolean).join(' · '))}</small></span><span class="amt">-${money(s.amt)}</span></button>`);
-    return `<article class="goal ${done ? 'done' : ''}" data-hue="${hueOf(r)}"><div class="goal-head"><div class="goal-id"><div class="goal-name">${esc(r.name)}</div>
+    return `<article class="goal ${done ? 'done' : ''}" data-hue="${hueOf(r)}"><div class="goal-head">${goalBadge(r.name)}<div class="goal-id"><div class="goal-name">${esc(r.name)}</div>
       <div class="goal-sub">${r.spent ? `${money(r.saved)} saved, ${money(r.spent)} spent` : r.total > 0 ? `Goal ${money(r.total)}` : 'No overall goal set'}</div></div><b class="goal-amt">${money(r.left)}</b></div>
       ${r.total > 0 ? `<div class="prog"><div class="track"><i style="width:${pct}%"></i></div><div class="prog-l"><span><b>${Math.round(pct * 10) / 10}%</b> of ${money(r.total)}</span><span class="${done ? 'ok' : ''}">${done ? 'Goal reached' : `${money(r.total - r.left)} to go`}</span></div></div>` : ''}
       ${log.length ? `<div class="deps">${logList('g' + r.id, log, 3)}</div>` : ''}
